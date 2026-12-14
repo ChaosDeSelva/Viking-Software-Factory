@@ -22,7 +22,7 @@ function controllerOrigin(env) {
     throw Error("Invalid local Mimir port");
   return `http://127.0.0.1:${Number(port)}`;
 }
-export function configuration(env = process.env) {
+export function configuration(env = process.env, { readToken = true } = {}) {
   const origin = new URL(controllerOrigin(env));
   if (
     origin.protocol !== "http:" ||
@@ -34,11 +34,11 @@ export function configuration(env = process.env) {
     origin.hash
   )
     throw Error("Factory context requires a loopback HTTP origin");
-  const token =
-    env.MIMIR_TOKEN ??
-    (env.MIMIR_TOKEN_FILE
-      ? readFileSync(env.MIMIR_TOKEN_FILE, "utf8").trim()
-      : "");
+  let token = "";
+  if (readToken) {
+    token = env.MIMIR_TOKEN ??
+      (env.MIMIR_TOKEN_FILE ? readFileSync(env.MIMIR_TOKEN_FILE, "utf8").trim() : "");
+  }
   return { origin: origin.origin, token };
 }
 export async function callTool(
@@ -47,7 +47,7 @@ export async function callTool(
   env = process.env,
   request = fetch,
 ) {
-  const { origin, token } = configuration(env);
+  const { origin, token } = configuration(env, { readToken: name !== "factory_status" });
   let path;
   if (name === "factory_status") path = "/v1/health";
   else if (name === "factory_capabilities") path = "/v1/capabilities";

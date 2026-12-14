@@ -187,7 +187,7 @@ export async function fixture() {
     }
     // Sindri planning records are opt-in: tests assign `workflow` to serve them.
     const flow = api.workflow;
-    if (req.url === "/v1/projects")
+    if (req.url === "/v1/projects" && req.method === "GET")
       return res.end(
         JSON.stringify({ projects: flow?.projects ?? data.projects }),
       );
@@ -465,6 +465,11 @@ export async function fixture() {
         const n = () => String(++flow.authored).padStart(2, "0");
         flow.authored ??= 0;
         flow.runs ??= [];
+        if (req.url === "/v1/projects") {
+          const project = { ...input, id: "prj_new" + n() };
+          flow.projects.push(project);
+          return created({ project });
+        }
         const draft = (projectId, intakeId, request) => {
           const id = "spc_new" + n();
           const spec = {

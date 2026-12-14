@@ -42,6 +42,7 @@ function makeRepo(name: string): string {
 }
 const repo = makeRepo("repo");
 const liveRepo = makeRepo("live-repo");
+const qaRepo = makeRepo("qa-repo");
 
 process.env["MIMIR_DATA_DIR"] = join(root, "data");
 process.env["MIMIR_TICK_MS"] ??= "200";
@@ -132,6 +133,7 @@ const info = {
   token,
   repoPath: repo,
   liveRepoPath: liveRepo,
+  qaRepoPath: qaRepo,
 };
 const infoPath = process.env["MIMIR_E2E_INFO"] ?? join(root, "info.json");
 writeFileSync(infoPath, JSON.stringify(info), { mode: 0o600 });

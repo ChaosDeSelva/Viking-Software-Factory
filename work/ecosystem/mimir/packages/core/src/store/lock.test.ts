@@ -1,12 +1,17 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
+import { hostname, uptime } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MimirError } from "@mimir/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireLock } from "./lock.js";
 import { tempDir } from "./test-helpers.js";
+
+vi.mock("node:os", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:os")>()),
+  uptime: vi.fn(() => 60),
+}));
 
 let tmp: ReturnType<typeof tempDir>;
 beforeEach(() => {
@@ -108,6 +113,17 @@ describe("acquireLock", () => {
     acquireLock(db).release();
     plantLock(db, lockJson({ pid: process.ppid }));
     expect(() => acquireLock(db)).toThrow(expect.objectContaining({ code: "conflict" }));
+  });
+
+  it("keeps the live owner's lock when the host cannot report uptime", () => {
+    const db = join(tmp.dir, "unavailable-uptime.db");
+    const owner = lockJson({ pid: process.ppid, createdAt: "1970-01-02T00:00:00.000Z" });
+    const path = plantLock(db, owner);
+    vi.mocked(uptime).mockImplementationOnce(() => {
+      throw new Error("uptime unavailable");
+    });
+    expect(() => acquireLock(db)).toThrow(expect.objectContaining({ code: "conflict" }));
+    expect(readFileSync(path, "utf8")).toBe(owner);
   });
 
   it("I1: a lock held by another host is never reclaimed and names the host", () => {

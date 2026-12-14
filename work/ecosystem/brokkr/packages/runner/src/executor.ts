@@ -1,9 +1,10 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, type WriteStream } from "node:fs";
-import { mkdir, readFile, realpath } from "node:fs/promises";
+import type { WriteStream } from "node:fs";
+import { mkdir, open, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
+import { finished } from "node:stream/promises";
 import { escapesBase, type CheckReason } from "@brokkr/core";
 import { ProcessTracker, outputPipeHolders } from "./tracker.js";
 
@@ -210,9 +211,16 @@ export class LocalProcessExecutor implements CheckExecutor {
     const maxLog = request.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
     const tailMax = request.tailBytes ?? DEFAULT_TAIL_BYTES;
     let log: WriteStream | undefined;
+    let logFinished: Promise<void | Error> | undefined;
     if (request.logFile) {
-      await mkdir(dirname(request.logFile), { recursive: true });
-      log = createWriteStream(request.logFile, { flags: "w" });
+      try {
+        await mkdir(dirname(request.logFile), { recursive: true });
+        const file = await open(request.logFile, "w");
+        log = file.createWriteStream();
+        logFinished = finished(log).catch((error: Error) => error);
+      } catch (error) {
+        return finish({ state: "errored", reason: "exception", error: (error as Error).message });
+      }
     }
     let logged = 0;
     let truncated = false;
@@ -220,7 +228,7 @@ export class LocalProcessExecutor implements CheckExecutor {
     let tail = "";
     const store = (text: string): void => {
       if (text.length === 0) return;
-      tail = (tail + text).slice(-tailMax);
+      if (tailMax > 0) tail = (tail + text).slice(-tailMax);
       if (!log || truncated) return;
       const bytes = Buffer.byteLength(text);
       if (logged + bytes <= maxLog) {
@@ -228,8 +236,9 @@ export class LocalProcessExecutor implements CheckExecutor {
         logged += bytes;
         return;
       }
-      const room = Buffer.from(text).subarray(0, Math.max(0, maxLog - logged));
-      log.write(room);
+      const prefix = Buffer.allocUnsafe(Math.max(0, maxLog - logged));
+      const written = prefix.write(text);
+      log.write(prefix.subarray(0, written));
       log.write(`\n[brokkr: log truncated at ${maxLog} bytes]\n`);
       logged = maxLog;
       truncated = true;
@@ -237,7 +246,8 @@ export class LocalProcessExecutor implements CheckExecutor {
 
     // An abort during the awaits above already fired; the listener added after spawn would miss it.
     if (signal?.aborted) {
-      await new Promise<void>((res) => (log ? log.end(() => res()) : res()));
+      log?.end();
+      await logFinished;
       return finish({ state: "cancelled", reason: "cancelled" });
     }
     const token = randomUUID();
@@ -261,6 +271,7 @@ export class LocalProcessExecutor implements CheckExecutor {
       });
     } catch (error) {
       log?.end();
+      await logFinished;
       return finish({ state: "errored", reason: "spawn_error", error: (error as Error).message });
     }
 
@@ -395,12 +406,16 @@ export class LocalProcessExecutor implements CheckExecutor {
     if (graceTimer) clearTimeout(graceTimer);
     signal?.removeEventListener("abort", onAbort);
     const maxRssBytes = sampler?.stop();
-    await new Promise<void>((res) => (log ? log.end(() => res()) : res()));
+    log?.end();
+    const logError = await logFinished;
 
+    const encodedTail = Buffer.from(tail);
+    let start = Math.max(0, encodedTail.length - tailMax);
+    while (start < encodedTail.length && (encodedTail[start]! & 0xc0) === 0x80) start++;
     Object.assign(base, {
       exitCode,
       signal: exitSignal,
-      outputTail: tail,
+      outputTail: encodedTail.toString("utf8", start),
       outputBytes,
       truncated,
       secretFindings: redactors.reduce((n, r) => n + r.findings, 0),
@@ -437,6 +452,8 @@ export class LocalProcessExecutor implements CheckExecutor {
         ...(orphaned ? { error: orphanText } : {}),
         ...extra,
       });
+    if (logError)
+      return finish({ state: "errored", reason: "exception", error: logError.message, ...extra });
     if (exitCode === 0) return finish({ state: "passed", ...extra });
     if (exitCode === null)
       return finish({

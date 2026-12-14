@@ -62,7 +62,9 @@ fn install_update_rollback_preserve_data() {
     let m = manager(t.path());
     m.install(&bundle(t.path(), "0.2.0"), &[]).unwrap();
     let data = m.root.join("data");
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o710)).unwrap();
     fs::create_dir(data.join("empty")).unwrap();
+    fs::set_permissions(data.join("empty"), fs::Permissions::from_mode(0o750)).unwrap();
     let project = data.join("project.txt");
     fs::write(&project, "old").unwrap();
     fs::set_permissions(&project, fs::Permissions::from_mode(0o640)).unwrap();
@@ -83,7 +85,19 @@ fn install_update_rollback_preserve_data() {
     assert_eq!(m.current().unwrap().unwrap().version, "0.2.0");
     assert_eq!(fs::read(&project).unwrap(), b"old");
     for directory in [backup, data.as_path()] {
+        assert_eq!(
+            fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+            0o710
+        );
         assert!(directory.join("empty").is_dir());
+        assert_eq!(
+            fs::metadata(directory.join("empty"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o750
+        );
         let metadata = fs::metadata(directory.join("project.txt")).unwrap();
         assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
         assert_eq!(
@@ -99,6 +113,9 @@ fn install_update_rollback_preserve_data() {
     fs::write(&project, "changed after rollback").unwrap();
     assert_eq!(fs::read(backup.join("project.txt")).unwrap(), b"old");
     assert_eq!(fs::read_dir(m.root.join("backups")).unwrap().count(), 2);
+    assert_eq!(m.status().unwrap()["rollback_available"], false);
+    m.install(&bundle(t.path(), "0.3.0"), &[]).unwrap();
+    assert_eq!(m.status().unwrap()["rollback_available"], true);
     m.uninstall().unwrap();
     assert!(m.root.join("data/project.txt").exists());
 }
@@ -134,17 +151,30 @@ fn interrupted_pointer_change_recovers() {
     let backup = m.root.join("backups/interrupted");
     fs::create_dir(&backup).unwrap();
     fs::write(backup.join("proof"), "prior").unwrap();
+    let abandoned = m.root.join("data.restore/readonly");
+    fs::create_dir_all(&abandoned).unwrap();
+    fs::write(abandoned.join("partial"), "incomplete").unwrap();
+    fs::set_permissions(&abandoned, fs::Permissions::from_mode(0o550)).unwrap();
+    fs::write(m.root.join("data/replaced"), "retained").unwrap();
+    fs::rename(m.root.join("data"), m.root.join("backups/replaced-earlier")).unwrap();
     write_json(
         &m.root.join("transaction.json"),
         &json!({"previous":old,"backup":backup}),
     )
     .unwrap();
+    drop(m);
+    let m = manager(t.path());
     m.recover().unwrap();
     assert_eq!(
         fs::read_to_string(m.root.join("data/proof")).unwrap(),
         "prior"
     );
     assert!(!m.root.join("transaction.json").exists());
+    assert!(!m.root.join("data/readonly").exists());
+    assert_eq!(
+        fs::read(m.root.join("backups/replaced-earlier/replaced")).unwrap(),
+        b"retained"
+    );
 }
 #[test]
 fn exclusive_operations() {
@@ -262,4 +292,17 @@ fn rollback_failure_keeps_recoverable_journal() {
     assert!(m.rollback().is_err());
     assert!(m.root.join("transaction.json").exists());
     assert_eq!(m.current().unwrap().unwrap().version, "0.3.0");
+    let journal_path = m.root.join("transaction.json");
+    let journal = fs::read(&journal_path).unwrap();
+    assert!(m.rollback().unwrap_err().to_string().contains("Recover"));
+    assert!(m
+        .start_skidbladnir()
+        .unwrap_err()
+        .to_string()
+        .contains("Recover"));
+    assert_eq!(fs::read(&journal_path).unwrap(), journal);
+    fs::create_dir_all(m.root.join("backups/missing")).unwrap();
+    m.recover().unwrap();
+    assert!(!m.root.join("previous.json").exists());
+    m.install(&bundle(t.path(), "0.3.0"), &[]).unwrap();
 }

@@ -221,8 +221,8 @@ function SessionContent(props: { onChange: () => void }) {
       <div className="flex flex-col gap-3 text-sm">
         <p className="font-semibold">Operator unlocked</p>
         <p className="text-muted">
-          Approvals and gated actions are available in this tab until it closes or you lock them
-          again.
+          You can approve work in this tab until the pairing expires. Closing the tab or locking
+          approvals ends access sooner.
         </p>
         <Button
           variant="secondary"

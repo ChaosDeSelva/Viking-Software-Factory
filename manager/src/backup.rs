@@ -1,6 +1,6 @@
 use std::{
     fs, io,
-    os::unix::fs::{symlink, MetadataExt},
+    os::unix::fs::{symlink, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -47,7 +47,7 @@ pub(super) fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
     }
     match fs::create_dir(dst) {
         // Existing hard links can alias two destination names. Keep their original write order.
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => walk(src, dst, &copy_file),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => copy_serial(src, dst),
         Err(error) => Err(error),
         Ok(()) => copy_fresh(src, dst),
     }
@@ -57,9 +57,13 @@ fn copy_file(from: PathBuf, to: PathBuf) -> io::Result<()> {
     fs::copy(from, to).map(|_| ())
 }
 
+fn copy_serial(src: &Path, dst: &Path) -> io::Result<()> {
+    walk(src, dst, &copy_file, &mut fs::set_permissions)
+}
+
 fn copy_fresh(src: &Path, dst: &Path) -> io::Result<()> {
     if fs::metadata(src)?.dev() != fs::metadata(dst)?.dev() {
-        walk(src, dst, &copy_file)
+        copy_serial(src, dst)
     } else {
         copy_new_tree(src, dst, copy_file)
     }
@@ -70,8 +74,8 @@ pub(super) fn snapshot(src: &Path, backups: &Path, version: &str) -> io::Result<
         .prefix(&format!("before-{version}-"))
         .tempdir_in(backups)?;
     if let Err(error) = copy_fresh(src, pending.path()) {
-        let path = pending.path().to_owned();
-        if let Err(cleanup) = pending.close() {
+        let path = pending.keep();
+        if let Err(cleanup) = remove_partial_tree(&path) {
             return Err(io::Error::other(format!(
                 "{error}. Could not remove partial backup {}: {cleanup}",
                 path.display()
@@ -82,10 +86,27 @@ pub(super) fn snapshot(src: &Path, backups: &Path, version: &str) -> io::Result<
     Ok(pending.keep())
 }
 
+pub(super) fn remove_partial_tree(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_dir() {
+        return fs::remove_file(path);
+    }
+    let mode = metadata.permissions().mode();
+    if mode & 0o700 != 0o700 {
+        // A previous restore may have applied a read-only directory mode before interruption.
+        fs::set_permissions(path, fs::Permissions::from_mode(mode | 0o700))?;
+    }
+    for entry in fs::read_dir(path)? {
+        remove_partial_tree(&entry?.path())?;
+    }
+    fs::remove_dir(path)
+}
+
 fn walk(
     src: &Path,
     dst: &Path,
     regular: &impl Fn(PathBuf, PathBuf) -> io::Result<()>,
+    directory: &mut impl FnMut(PathBuf, fs::Permissions) -> io::Result<()>,
 ) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
@@ -96,10 +117,14 @@ fn walk(
         if kind.is_symlink() {
             symlink(fs::read_link(from)?, to)?;
         } else if kind.is_dir() {
-            walk(&from, &to, regular)?;
+            walk(&from, &to, regular, directory)?;
         } else if kind.is_file() {
             regular(from, to)?;
         }
+    }
+    let permissions = fs::metadata(src)?.permissions();
+    if fs::metadata(dst)?.permissions() != permissions {
+        directory(dst.to_path_buf(), permissions)?;
     }
     Ok(())
 }
@@ -130,10 +155,24 @@ fn copy_new_tree(
         }
         // A worker failure must wake a producer blocked on a full queue.
         drop(receive);
-        let walked = walk(src, dst, &|from, to| {
-            send.send((from, to))
-                .map_err(|_| io::Error::other("Backup copy workers stopped"))
-        });
+        let mut restricted = Vec::new();
+        let walked = walk(
+            src,
+            dst,
+            &|from, to| {
+                send.send((from, to))
+                    .map_err(|_| io::Error::other("Backup copy workers stopped"))
+            },
+            &mut |path, permissions| {
+                // Queued workers still need write and search access to create their files.
+                if permissions.mode() & 0o300 != 0o300 {
+                    restricted.push((path, permissions));
+                    Ok(())
+                } else {
+                    fs::set_permissions(path, permissions)
+                }
+            },
+        );
         if walked.is_err() {
             stopped.store(true, Ordering::Relaxed);
         }
@@ -146,7 +185,11 @@ fn copy_new_tree(
                     .unwrap_or_else(|_| Err(io::Error::other("Backup copy worker panicked"))),
             );
         }
-        copied.and(walked)
+        copied.and(walked)?;
+        for (path, permissions) in restricted {
+            fs::set_permissions(path, permissions)?;
+        }
+        Ok(())
     })
 }
 
@@ -213,6 +256,25 @@ mod tests {
             .collect();
         assert_eq!(retained, vec![prior.clone()]);
         assert_eq!(fs::read(prior.join("data")).unwrap(), b"prior");
+    }
+
+    #[test]
+    fn copies_files_before_restoring_readonly_directory_permissions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("source");
+        let dst = tmp.path().join("destination");
+        fs::create_dir_all(src.join("readonly")).unwrap();
+        fs::write(src.join("readonly/content"), b"saved").unwrap();
+        fs::set_permissions(src.join("readonly"), fs::Permissions::from_mode(0o550)).unwrap();
+        copy_tree(&src, &dst).unwrap();
+        assert_eq!(
+            fs::metadata(dst.join("readonly")).unwrap().mode() & 0o777,
+            0o550
+        );
+        assert_eq!(fs::read(dst.join("readonly/content")).unwrap(), b"saved");
+        for root in [src, dst] {
+            fs::set_permissions(root.join("readonly"), fs::Permissions::from_mode(0o700)).unwrap();
+        }
     }
 
     #[test]

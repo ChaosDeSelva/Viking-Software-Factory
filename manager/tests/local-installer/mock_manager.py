@@ -7,6 +7,11 @@ from pathlib import Path
 root = Path(os.environ["VIKING_HOME"])
 receipt = root / "current.json"
 command = sys.argv[1]
+if command in os.environ.get("LOCK_READS", "").split(","):
+    marker = root / ("locked-" + command)
+    if not marker.exists():
+        marker.touch()
+        sys.exit("Another manager command is running")
 if command == "install":
     manifest = json.loads(Path(sys.argv[2]).read_bytes())
     requested = sys.argv[3:]

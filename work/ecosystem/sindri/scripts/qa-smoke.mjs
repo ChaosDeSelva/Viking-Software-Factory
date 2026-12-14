@@ -655,8 +655,10 @@ async function main() {
     assert(r.code === 0, `harness exited ${r.code} (${r.signal})`);
   });
 
-  await step("acceptance (../mimir)", (log, ctl) => {
+  await step("acceptance (../mimir)", async (log, ctl) => {
     const acceptance = join(root, "apps/server/test/acceptance");
+    if (!existsSync(acceptance)) return ctl.skip("This build has no acceptance suite");
+    const { findMimirMain } = await import(pathToFileURL(join(acceptance, "mimir-child.ts")).href);
     const common = execFileSync(
       "git",
       ["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -665,17 +667,10 @@ async function main() {
         encoding: "utf8",
       },
     ).trim();
-    const mimir = join(dirname(common), "..", "mimir");
-    const mimirBuilt = existsSync(join(mimir, "apps/server/dist"));
-    log(`acceptance dir: ${acceptance} (${existsSync(acceptance) ? "present" : "absent"})`);
-    log(`mimir: ${mimir} (${mimirBuilt ? "built" : "no build"})`);
-    if (!existsSync(acceptance))
-      return ctl.skip("apps/server/test/acceptance is not on this build (S8b pending)");
-    if (!mimirBuilt) return ctl.skip(`no Mimir build at ${mimir}`);
-    // Use the dedicated acceptance config (the unit suite excludes this directory).
-    run(log, "pnpm", ["test:acceptance"], {
-      env: { SINDRI_ACCEPTANCE_MIMIR_MAIN: join(mimir, "apps/server/dist/main.js") },
-    });
+    const main = findMimirMain(root) ?? findMimirMain(dirname(common));
+    if (!main) return ctl.skip("No built Mimir server found for the acceptance suite");
+    log(`Mimir entry point: ${main}`);
+    run(log, "pnpm", ["test:acceptance"], { env: { SINDRI_ACCEPTANCE_MIMIR_MAIN: main } });
   });
 
   await step("web e2e (Playwright+axe)", (log, ctl) => {

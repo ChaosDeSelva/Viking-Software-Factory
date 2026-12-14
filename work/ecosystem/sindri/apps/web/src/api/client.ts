@@ -52,6 +52,7 @@ export interface ClientOptions {
   baseUrl: string;
   getToken: () => string | null;
   fetch?: typeof globalThis.fetch;
+  onApprovalDeadline?: (deadline: number | null) => void;
   /** Idempotency-Key generator for mutations. */
   newKey?: () => string;
 }
@@ -83,6 +84,11 @@ export function createApiClient(opts: ClientOptions) {
   // The approval secret lives in this closure only: never in localStorage, sessionStorage or the
   // store, so it is gone when the tab closes (audit M9).
   let approvalSecret: string | null = null;
+  let approvalExpiresAt = NaN;
+  const activeApproval = () => {
+    if (approvalExpiresAt <= Date.now()) approvalSecret = null;
+    return approvalSecret;
+  };
 
   async function send(
     method: string,
@@ -97,7 +103,8 @@ export function createApiClient(opts: ClientOptions) {
     // No read is gated (a profile and a delivery's proposals are read on gated paths), so a GET
     // never carries the secret.
     const approvalRoute = method !== "GET" && (o.approval === true || APPROVAL_ROUTE.test(route));
-    if (approvalRoute && approvalSecret) headers.set(APPROVAL_HEADER, approvalSecret);
+    const approval = approvalRoute ? activeApproval() : null;
+    if (approval) headers.set(APPROVAL_HEADER, approval);
     const init: RequestInit = { method, headers };
     if (method !== "GET") {
       headers.set("idempotency-key", newKey());
@@ -124,7 +131,10 @@ export function createApiClient(opts: ClientOptions) {
       } catch {
         /* not JSON */
       }
-      if (approvalRoute && code === "approval_required") approvalSecret = null;
+      if (approval && approval === approvalSecret && code === "approval_required") {
+        approvalSecret = null;
+        opts.onApprovalDeadline?.(null);
+      }
       throw new ApiError(res.status, code, message, details);
     }
     return res;
@@ -274,12 +284,15 @@ export function createApiClient(opts: ClientOptions) {
         { pairingCode: pairingCode.trim(), channel: "web" },
       );
       approvalSecret = session.approvalSecret;
+      approvalExpiresAt = Date.parse(session.expiresAt);
+      opts.onApprovalDeadline?.(Number.isFinite(approvalExpiresAt) ? approvalExpiresAt : null);
       return { principal: session.principal, expiresAt: session.expiresAt };
     },
-    hasApprovalSession: () => approvalSecret !== null,
+    hasApprovalSession: () => activeApproval() !== null,
     /** Sign-out and a rejected token end the approval session too. */
     forgetApproval: () => {
       approvalSecret = null;
+      opts.onApprovalDeadline?.(null);
     },
     /** The approver is the server-side approval principal; flagged specs need acknowledgement. */
     approveSpec: async (id: string, opts: { acknowledgeUntrusted?: boolean } = {}) =>

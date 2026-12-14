@@ -7,15 +7,22 @@ export function parseRoute(hash) {
   const raw = hash.replace(/^#/, '');
   if (raw === '' || raw === '/') return { page: 'fleet', workerId: null };
   if (!raw.startsWith('/')) return null;
-  const [path, query = ''] = raw.split('?');
-  if (path.startsWith('/docs')) {
-    const [docPath, anchor = null] = raw.slice(5).split('#');
-    return { page: 'docs', slug: docPath.replace(/^\//, '') || null, anchor };
+  const [route, anchor = null] = raw.split('#');
+  const [path, query = ''] = route.split('?');
+  if (path === '/docs' || path.startsWith('/docs/')) {
+    return { page: 'docs', slug: path.slice(6) || null, anchor };
   }
-  const [, page, id] = path.split('/');
-  if (page === 'fleet') return { page, workerId: id ? decodeURIComponent(id) : null };
-  if (page === 'launch') return { page };
-  if (page === 'history') return { page, workerId: new URLSearchParams(query).get('worker') };
+  const [, page, id, extra] = path.replace(/\/+$/, '').split('/');
+  if (extra !== undefined) return { page: 'not-found' };
+  if (page === 'fleet') {
+    try {
+      return { page, workerId: id ? decodeURIComponent(id) : null };
+    } catch {
+      return { page: 'not-found' };
+    }
+  }
+  if (!id && page === 'launch') return { page };
+  if (!id && page === 'history') return { page, workerId: new URLSearchParams(query).get('worker') };
   return { page: 'not-found' };
 }
 

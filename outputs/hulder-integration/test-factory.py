@@ -1,8 +1,10 @@
 import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from threading import Thread
 import unittest
 
 FACTORY = Path(__file__).with_name('factory').resolve()
@@ -59,6 +61,44 @@ class FactoryTasks(unittest.TestCase):
         self.config.write_text('{"mimir_port":"47700"}')
         self.assertNotEqual(origin().returncode, 0)
         self.assertNotEqual(origin(MIMIR_URL='https://example.test').returncode, 0)
+
+    def test_mcp_health_works_before_pairing_and_only_private_reads_use_the_token(self):
+        requests = []
+
+        class Controller(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers.get('Authorization')))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"ok":true}')
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(('127.0.0.1', 0), Controller) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            token = self.root / 'controller-token'
+
+            def call(name):
+                request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name}}
+                proc = subprocess.run([shutil.which('node'), str(FACTORY.with_name('factory-mcp.mjs'))],
+                                      input=json.dumps(request) + '\n', capture_output=True, text=True,
+                                      env={**self.env, 'MIMIR_PORT': str(server.server_port),
+                                           'MIMIR_TOKEN_FILE': str(token)}, check=True, timeout=10)
+                return json.loads(proc.stdout)['result']
+
+            try:
+                self.assertNotIn('isError', call('factory_status'))
+                self.assertTrue(call('factory_capabilities')['isError'])
+                token.write_text('fixture-value')
+                self.assertNotIn('isError', call('factory_status'))
+                self.assertNotIn('isError', call('factory_capabilities'))
+            finally:
+                server.shutdown()
+                thread.join()
+            self.assertEqual(requests, [('/v1/health', None), ('/v1/health', None),
+                                        ('/v1/capabilities', 'Bearer fixture-value')])
 
     def test_invalid_port_never_opens_a_different_dashboard(self):
         for value in ('0', '65536', '123/foo', 'localhost'):

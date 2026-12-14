@@ -60,6 +60,16 @@ describe("LocalProcessExecutor", () => {
     expect(result.exitCode).toBe(3);
   });
 
+  it("reports an unusable log destination before starting the check", async () => {
+    const ws = tmp();
+    const logFile = join(ws, "c.log");
+    mkdirSync(logFile);
+    const result = await executor.execute(request(ws, [NODE, "-e", "0"], { logFile }));
+    expect(result.state).toBe("errored");
+    expect(result.error).toContain("c.log");
+    expect(result.pid).toBeUndefined();
+  });
+
   it("never uses a shell: metacharacters are passed literally", async () => {
     const ws = tmp();
     const result = await executor.execute(
@@ -204,6 +214,18 @@ describe("LocalProcessExecutor", () => {
     expect(result.outputTail).toContain("3999");
   });
 
+  it("keeps only whole UTF-8 characters before a log truncation marker", async () => {
+    const ws = tmp();
+    const result = await executor.execute(
+      request(ws, [NODE, "-e", "process.stdout.write('A界B')"], { maxLogBytes: 2 }),
+    );
+    expect(result.truncated).toBe(true);
+    expect(result.outputTail).toBe("A界B");
+    expect(readFileSync(join(ws, "c.log"))).toEqual(
+      Buffer.from("A\n[brokkr: log truncated at 2 bytes]\n"),
+    );
+  });
+
   it("redacts output through the redactor before it reaches log or tail", async () => {
     const ws = tmp();
     const result = await executor.execute(
@@ -223,6 +245,20 @@ describe("LocalProcessExecutor", () => {
     expect(result.secretFindings).toBe(1);
     expect(result.outputTail).toContain("key=[REDACTED]");
     expect(readFileSync(join(ws, "c.log"), "utf8")).not.toContain("SECRETVALUE");
+  });
+
+  it.each([
+    [0, ""],
+    [6, "🙂!"],
+    [8, "界🙂!"],
+  ] as const)("keeps only complete UTF-8 characters in a %i-byte tail", async (tailBytes, tail) => {
+    const ws = tmp();
+    const result = await executor.execute(
+      request(ws, [NODE, "-e", "process.stdout.write('X界🙂!')"], { tailBytes }),
+    );
+    expect(result.state).toBe("passed");
+    expect(result.outputTail).toBe(tail);
+    expect(readFileSync(join(ws, "c.log"), "utf8")).toBe("X界🙂!");
   });
 
   it("reports max RSS when the platform allows sampling", { timeout: 20_000 }, async () => {

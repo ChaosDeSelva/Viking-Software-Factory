@@ -10,3 +10,4 @@ if [[ $factory_exit -ne 0 ]]; then
   echo "Factory stopped with an error. The message above explains why."
   read "?Press Return to close."
 fi
+exit "$factory_exit"

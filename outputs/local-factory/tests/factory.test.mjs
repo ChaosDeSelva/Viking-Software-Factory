@@ -2,8 +2,8 @@
 // stand-in agent CLIs. Heimdall is the real one, on a free port, pointed at closed loopback ports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, chmodSync, statSync, existsSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, readFileSync, writeFileSync, renameSync, mkdirSync, chmodSync, statSync, existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
@@ -111,6 +111,7 @@ test('the factory starts Mimir, Sindri and Heimdall, writes the access file, and
   await f.ready;
   const { stdout } = f.out();
   assert.match(stdout, /Runtime: fleet/);
+  assert.match(stdout, /Planning provider: claude-cli\./);
   assert.match(stdout, /Access token \(paste into the browser\): sindri-token/);
   assert.match(stdout, /Approval pairing code \(for approving your plans\): PAIR-1234/);
   const heimdallUrl = /Heimdall command center: (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout)[1];
@@ -168,6 +169,7 @@ test('a quiet start prints no secrets, keeps an operator\'s saved settings and o
   const access = JSON.parse(readFileSync(f.accessFile, 'utf8'));
   for (const secret of ['sindri-token', 'PAIR-1234', access.heimdallToken, access.operatorCode]) assert.equal(stdout.includes(secret), false, secret);
   assert.match(stdout, /Runtime: ssh/);
+  assert.match(stdout, /Planning provider: manual\./);
   const put = JSON.parse(f.log().find(l => l.startsWith('settings.put ')).slice('settings.put '.length));
   assert.equal(put.provider, 'null', 'a saved null provider is the operator\'s choice');
   assert.equal(existsSync(join(f.data, 'fleet.json')), false, 'only the fleet runtime needs a fleet file');
@@ -192,12 +194,61 @@ test('a service that fails to start ends the run with its message after closing 
   const mimirFails = await fixture(t, { env: { FAKE_FAIL: 'mimir' } });
   assert.equal((await mimirFails.exited).code, 1);
   assert.match(mimirFails.out().stderr, /Mimir could not open its database/);
+  const mimirReport = readFileSync(join(mimirFails.dir, 'startup-error'), 'utf8');
+  assert.match(mimirReport, /Mimir.*core log/);
+  assert.doesNotMatch(mimirReport, /database/);
   assert.equal(mimirFails.log().length, 1);
 
   const sindriFails = await fixture(t, { env: { FAKE_FAIL: 'sindri' } });
   assert.equal((await sindriFails.exited).code, 1);
   assert.match(sindriFails.out().stderr, /Sindri could not start/);
+  assert.match(readFileSync(join(sindriFails.dir, 'startup-error'), 'utf8'), /Sindri.*core log/);
   assert.deepEqual(sindriFails.log().map(l => l.split(' ')[0]), ['mimir.start', 'sindri.start', 'mimir.close']);
+
+  const heimdallFails = await fixture(t, { env: { HEIMDALL_PORT: '99999' } });
+  assert.equal((await heimdallFails.exited).code, 1);
+  assert.match(readFileSync(join(heimdallFails.dir, 'startup-error'), 'utf8'), /Heimdall.*core log/);
+  assert.deepEqual(heimdallFails.log().slice(-2), ['sindri.close', 'mimir.close']);
+});
+
+test('the manager receives early import and configuration failures before services start', async t => {
+  const incomplete = mkdtempSync(join(tmpdir(), 'incomplete-factory-'));
+  t.after(() => rmSync(incomplete, { recursive: true, force: true }));
+  const launcher = join(incomplete, 'factory.mjs');
+  const report = join(incomplete, 'startup-error');
+  copyFileSync(factory, launcher);
+  const child = spawnSync(process.execPath, [launcher], { env: { FACTORY_STARTUP_ERROR_FILE: report }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /launcher\.mjs/);
+  assert.match(readFileSync(report, 'utf8'), /runtime.*core log/);
+  assert.equal(statSync(report).mode & 0o777, 0o600);
+
+  const missingModule = await fixture(t, { before: dir => rmSync(join(dir, 'ecosystem/mimir/apps/server/dist/start.js')) });
+  assert.equal((await missingModule.exited).code, 1);
+  assert.match(missingModule.out().stderr, /start\.js/);
+  assert.match(readFileSync(join(missingModule.dir, 'startup-error'), 'utf8'), /runtime.*core log/);
+  assert.deepEqual(missingModule.log(), []);
+
+  const badDirectory = await fixture(t, { before: dir => writeFileSync(join(dir, 'data'), 'fixture') });
+  assert.equal((await badDirectory.exited).code, 1);
+  assert.match(readFileSync(join(badDirectory.dir, 'startup-error'), 'utf8'), /data directory.*core log/);
+  assert.deepEqual(badDirectory.log(), []);
+});
+
+test('failure to publish access details reports the cause and closes all started services', async t => {
+  const f = await fixture(t, { before: dir => mkdirSync(join(dir, 'access.json')) });
+  assert.equal((await f.exited).code, 1);
+  assert.match(readFileSync(join(f.dir, 'startup-error'), 'utf8'), /save its access details.*core log/);
+  assert.deepEqual(f.log().slice(-2), ['sindri.close', 'mimir.close']);
+  assert.ok(statSync(f.accessFile).isDirectory());
+});
+
+test('failure to write the manager report preserves the startup error and closes live services', async t => {
+  const f = await fixture(t, { before: dir => mkdirSync(join(dir, 'startup-error')), env: { FAKE_FAIL: 'sindri' } });
+  assert.equal((await f.exited).code, 1);
+  assert.match(f.out().stderr, /Sindri could not start/);
+  assert.match(f.out().stderr, /Could not report startup failure/);
+  assert.equal(f.log().at(-1), 'mimir.close');
 });
 
 test('a service that fails to close is reported and the rest still close', async t => {
@@ -216,4 +267,22 @@ test('an access file left readable by others is replaced by a private one', asyn
   assert.ok(JSON.parse(readFileSync(f.accessFile, 'utf8')).heimdallToken);
   f.run.kill('SIGTERM');
   assert.equal((await f.exited).code, 0);
+});
+
+test('a failed second launch preserves the existing access file', async t => {
+  const f = await fixture(t, { env: { FAKE_FAIL: 'mimir' }, before: dir => {
+    writeFileSync(join(dir, 'access.json'), 'running instance');
+  } });
+  assert.equal((await f.exited).code, 1);
+  assert.equal(readFileSync(f.accessFile, 'utf8'), 'running instance');
+});
+
+test('shutdown preserves access details published by a replacement instance', async t => {
+  const f = await fixture(t);
+  await f.ready;
+  writeFileSync(join(f.dir, 'replacement'), 'updated access');
+  renameSync(join(f.dir, 'replacement'), f.accessFile);
+  f.run.kill('SIGTERM');
+  assert.equal((await f.exited).code, 0);
+  assert.equal(readFileSync(f.accessFile, 'utf8'), 'updated access');
 });

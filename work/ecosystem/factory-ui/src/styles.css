@@ -7,6 +7,11 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Radix appends a modal's floating controls after the modal in the portal container. */
+[aria-modal="true"][data-state="open"] ~ [data-radix-popper-content-wrapper] {
+  --z-dropdown: var(--z-dialog);
+}
+
 :root {
   /* Spacing, 4px base. */
   --space-0: 0;

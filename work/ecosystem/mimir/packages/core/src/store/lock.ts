@@ -141,8 +141,12 @@ function judge(snap: Snapshot, staleMs: number): Verdict {
   if (!isAlive(owner.pid)) return { kind: "stale" };
   // A live pid that predates the last boot is a reused pid, not the original holder.
   const createdAt = Date.parse(owner.createdAt ?? "");
-  const bootedAt = Date.now() - uptime() * 1000;
-  if (Number.isFinite(createdAt) && createdAt < bootedAt) return { kind: "stale" };
+  try {
+    const bootedAt = Date.now() - uptime() * 1000;
+    if (Number.isFinite(createdAt) && createdAt < bootedAt) return { kind: "stale" };
+  } catch {
+    // A sandbox can hide host uptime. Without a boot time we cannot prove PID reuse.
+  }
   return { kind: "live" };
 }
 

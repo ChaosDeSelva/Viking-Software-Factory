@@ -193,6 +193,42 @@ test("Sindri refusing the approval secret clears the pairing and is not cached",
   assert.equal(posts(path), 2);
 });
 
+test("a late refusal for the previous pairing keeps the renewed session", async (t) => {
+  const { source, call, signIn } = await setup(t);
+  await signIn();
+  await wait(200);
+  await call("unlock", { code: "operator-test" });
+  await call("pair", { code: "sindri-code" });
+  let seen;
+  const waiting = new Promise((resolve) => { seen = resolve; });
+  let deny;
+  const held = new Promise((resolve) => { deny = resolve; });
+  source.intercept = async (req, res) => {
+    if (req.url === "/v1/approval-session") {
+      res.end(JSON.stringify({ approvalSecret: "renewed", expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+      return true;
+    }
+    if (!req.url.endsWith("/approvals/apr_demo")) return false;
+    seen();
+    await held;
+    res.writeHead(403);
+    res.end('{"error":{"code":"approval_required","message":"expired"}}');
+    return true;
+  };
+  const pending = call("commands", {
+    action: "approval.decide", id: "apr_demo",
+    reason: "Reviewed the evidence", body: { decision: "approved" },
+  }, { "idempotency-key": "response-before-renewal-123" });
+  await waiting;
+  try {
+    assert.equal((await call("pair", { code: "sindri-code" })).status, 200);
+  } finally {
+    deny();
+  }
+  assert.equal((await pending).status, 403);
+  assert.equal((await (await call("session")).json()).pairedSindri, true);
+});
+
 test("a successful sign-in or unlock resets the failed-attempt count", async (t) => {
   const { call, signIn } = await setup(t);
   for (let round = 0; round < 2; round++) {

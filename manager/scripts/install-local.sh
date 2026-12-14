@@ -98,20 +98,24 @@ if manifest['version'] != sys.argv[2] or selected != desired:
     raise SystemExit('The package selection does not match the installed components')
 PY
 
-for attempt in 1 2 3 4 5; do
-  if ! cmp -s "$managed_root/current.json" "$work/starting-receipt.json"; then
-    echo "The active release changed during packaging. Run the installer again." >&2
-    exit 1
-  fi
-  if out=$("$viking" install "$manifest" "${components[@]}" 2>&1); then
-    echo "$out"
-    break
-  fi
-  echo "$out" >&2
-  [[ "$out" == *"Another manager command is running"* && $attempt -lt 5 ]] || exit 1
-  sleep 3
-done
-"$viking" status > "$work/status.json"
+run_manager() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if [[ "$1" == install ]] && ! cmp -s "$managed_root/current.json" "$work/starting-receipt.json"; then
+      echo "The active release changed during packaging. Run the installer again." >&2
+      return 1
+    fi
+    if "$viking" "$@" 2>"$work/manager-error"; then
+      cat "$work/manager-error" >&2
+      return 0
+    fi
+    cat "$work/manager-error" >&2
+    [[ $attempt -lt 5 ]] && grep -Fq 'Another manager command is running' "$work/manager-error" || return 1
+    sleep 3
+  done
+}
+run_manager install "$manifest" "${components[@]}"
+run_manager status > "$work/status.json"
 python3 -I - "$work/status.json" "$next" "${components[@]}" <<'PY'
 import json, sys
 
@@ -126,6 +130,6 @@ for service in ('core', 'skidbladnir'):
 print('Installed local factory ' + receipt['version'] + '.')
 PY
 if "$copy_access"; then
-  "$viking" access | python3 -I -c 'import json,sys;sys.stdout.write(json.load(sys.stdin)["heimdallToken"])' | pbcopy
+  run_manager access | python3 -I -c 'import json,sys;sys.stdout.write(json.load(sys.stdin)["heimdallToken"])' | pbcopy
   echo "Heimdall access token copied to the clipboard."
 fi

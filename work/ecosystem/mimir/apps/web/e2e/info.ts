@@ -8,6 +8,7 @@ export interface E2eInfo {
   repoPath: string;
   /** A second repo for live.spec.ts (a repository can back only one project). */
   liveRepoPath: string;
+  qaRepoPath: string;
 }
 
 /** Written by scripts/dev-server.ts to MIMIR_E2E_INFO (set once by playwright.config.ts). */

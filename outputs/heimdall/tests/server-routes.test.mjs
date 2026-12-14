@@ -164,6 +164,18 @@ test("an expired session's stream is closed by the heartbeat; a live one is kept
   assert.equal((await call("session")).status, 200, "the clock is back; the session itself was never removed");
 });
 
+test("an expired Sindri pairing is shown before the next operator action", async (t) => {
+  const { call, operator } = await setup(t);
+  await operator();
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 3600001);
+  const session = await (await call("session")).json();
+  assert.equal(session.operator, true);
+  assert.equal(session.pairedSindri, false);
+  assert.equal((await call("pair", { code: "sindri-code" })).status, 200);
+  assert.equal((await (await call("session")).json()).pairedSindri, true);
+});
+
 test("a stream client that stops reading is dropped instead of buffering without limit", async (t) => {
   const { app, call, signIn, key } = await setup(t, { sources: [] });
   const cookie = await signIn();

@@ -234,7 +234,8 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func available(_ tab: FactoryTab, _ s: FactoryState) -> Bool {
-        tab == .skidbladnir ? s.hasWorkers && s.workersRunning : s.healthy
+        guard !s.pendingRecovery else { return false }
+        return tab == .skidbladnir ? s.hasWorkers && s.workersRunning : s.healthy
     }
 
     private func update() {
@@ -276,7 +277,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
             return
         }
         if s.pendingRecovery {
-            placeholder.configure(symbol: "exclamationmark.triangle", title: "An update was interrupted", message: "Finish or undo it in the companion window before opening \(name).", action: companion)
+            placeholder.configure(symbol: "exclamationmark.triangle", title: "An update was interrupted", message: "Choose Finish interrupted update in the companion window before opening \(name).", action: companion)
         } else if !s.installed {
             placeholder.configure(symbol: "shippingbox", title: "The factory isn't installed", message: "Install it from the companion window, then start it.", action: companion)
         } else if current == .skidbladnir {
@@ -438,7 +439,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
         } else {
             topic = placeholder.guideTopic
         }
-        pageGuide.setPage(topic, tab: current, docsAvailable: statusError == nil && state?.healthy == true, isPlaceholder: visibleWebView == nil && statusError?.managerBusy != true)
+        pageGuide.setPage(topic, tab: current, docsAvailable: statusError == nil && state.map { available(.docs, $0) } == true, isPlaceholder: visibleWebView == nil && statusError?.managerBusy != true)
     }
 
     @objc func factoryBack(_ sender: Any?) { visibleWebView?.goBack() }

@@ -1587,7 +1587,11 @@ describe("DeliveryLoop: a task parked on its crew budget escalates to a human", 
     inject.blocked("budget_uncertain");
     await h.loop.resume(exec.id);
     const error = await h.loop
-      .resolveEscalation(exec.id, "review", { decision: "retry", actor: "operator", reason: "again" })
+      .resolveEscalation(exec.id, "review", {
+        decision: "retry",
+        actor: "operator",
+        reason: "again",
+      })
       .catch((e: unknown) => e as Error);
     expect(error).toMatchObject({ code: "invalid_state" });
     const message = (error as Error).message;

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createApiClient, type ApiClient } from "./api/client.js";
 import { Layout, SindriLinks } from "./components/Layout.js";
 import { TokenPrompt } from "./components/TokenPrompt.js";
@@ -47,12 +47,29 @@ function Shell() {
 }
 
 export function App(props: { api?: ApiClient; initial?: Partial<State> }) {
+  const [approvalDeadline, setApprovalDeadline] = useState<number | null>(null);
+  useEffect(() => {
+    if (approvalDeadline === null) return;
+    let timer: number;
+    function waitForDeadline(deadline: number) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) setApprovalDeadline(null);
+      else
+        timer = window.setTimeout(
+          () => waitForDeadline(deadline),
+          Math.min(remaining, 2_147_483_647),
+        );
+    }
+    waitForDeadline(approvalDeadline);
+    return () => window.clearTimeout(timer);
+  }, [approvalDeadline]);
   const api = useMemo(
     () =>
       props.api ??
       createApiClient({
         baseUrl: import.meta.env.VITE_SINDRI_API ?? "",
         getToken: () => sessionStorage.getItem(TOKEN_KEY),
+        onApprovalDeadline: setApprovalDeadline,
       }),
     [props.api],
   );

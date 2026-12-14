@@ -23,7 +23,23 @@ const title = LIVE
 
 describe.skipIf(!LIVE)(title, () => {
   it("runs a two-task shell mission from a plan to completion", { timeout: 120_000 }, async () => {
-    const repo = createTempRepo({ "README.md": "live\n" }, { git: true });
+    const repo = createTempRepo(
+      {
+        "README.md": "live\n",
+        "package.json": JSON.stringify({
+          name: "transport-fixture",
+          private: true,
+          scripts: { test: "node --test" },
+        }),
+        "readme.test.mjs": [
+          'import assert from "node:assert/strict";',
+          'import { readFileSync } from "node:fs";',
+          'import test from "node:test";',
+          'test("fixture is checked out", () => assert.equal(readFileSync("README.md", "utf8").trim(), "live"));',
+        ].join("\n"),
+      },
+      { git: true },
+    );
     execFileSync("git", ["add", "-A"], { cwd: repo.path });
     execFileSync(
       "git",
@@ -39,10 +55,12 @@ describe.skipIf(!LIVE)(title, () => {
       const caps = await facade.capabilities();
       console.log("capabilities", JSON.stringify(caps));
       const project = await facade.ensureProject(repo.path);
+      // A shell process reports elapsed time, but has no model token usage to meter.
+      const budget = { wallClockMinutes: 1 };
       const plan = approvedPlan(
         [
-          planTask("first", { objective: "echo first > first.txt" }),
-          planTask("second", { objective: "echo second > second.txt", dependsOn: ["first"] }),
+          planTask("first", { objective: "pwd", budget }),
+          planTask("second", { objective: "git status --short", dependsOn: ["first"], budget }),
         ],
         { id: `live-${Date.now()}` },
       );
@@ -54,13 +72,24 @@ describe.skipIf(!LIVE)(title, () => {
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), 110_000);
       const types: string[] = [];
-      for await (const e of facade.follow(missionId, { signal: ac.signal })) {
-        types.push(e.type);
-        console.log(e.type, e.taskId ?? "");
-        if (e.type === "mission.completed" || e.type === "mission.cancelled") break;
+      try {
+        for await (const e of facade.follow(missionId, { signal: ac.signal })) {
+          types.push(e.type);
+          console.log(e.type, e.taskId ?? "");
+          if (e.type === "approval.requested") {
+            throw new Error(
+              `The read-only mission unexpectedly requires approval for ${e.payload.action}`,
+            );
+          }
+          if (e.type === "task.failed" || e.type === "task.blocked") {
+            throw new Error(`The fixture task ${e.taskId} ${e.type}: ${e.payload.reason}`);
+          }
+          if (["mission.completed", "mission.cancelled", "mission.failed"].includes(e.type)) break;
+        }
+      } finally {
+        clearTimeout(timer);
+        ac.abort();
       }
-      clearTimeout(timer);
-      ac.abort();
       expect(types.at(-1)).toBe("mission.completed");
       expect(types.filter((t) => t === "task.completed")).toHaveLength(2);
     } finally {

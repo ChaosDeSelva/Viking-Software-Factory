@@ -288,6 +288,8 @@ impl Manager {
             )?;
             let response = run(Command::new("curl")
                 .args([
+                    "--noproxy",
+                    "127.0.0.1",
                     "--fail",
                     "--silent",
                     "--show-error",
@@ -324,6 +326,10 @@ impl Manager {
         manifest.validate()?;
         self.idle()?;
         let current = self.current()?;
+        let previous_pointer = match self.root.join("previous.json") {
+            p if p.exists() => read_json::<Value>(&p)?,
+            _ => Value::Null,
+        };
         if let Some(c) = &current {
             if manifest.data_schema != c.data_schema {
                 return Err("Data migration is not supported by this release".into());
@@ -430,17 +436,12 @@ impl Manager {
         } else {
             backups.join(format!("before-{}-{}", manifest.version, now()))
         };
-        fs::rename(stage, &dest)?;
-        // The rollback target this install replaces; a restored transaction puts it back.
-        let previous_pointer = match self.root.join("previous.json") {
-            p if p.exists() => read_json::<Value>(&p)?,
-            _ => Value::Null,
-        };
-        // Journal precedes both pointer changes, so an interrupted activation can be recovered.
+        // Publish the journal first so a crash cannot strand a release directory that blocks retries.
         write_json(
             &self.root.join("transaction.json"),
             &json!({"previous":current,"next":receipt,"backup":backup,"previous_pointer":previous_pointer}),
         )?;
+        fs::rename(stage, &dest)?;
         if let Some(c) = &current {
             write_json(
                 &self.root.join("previous.json"),
@@ -455,7 +456,7 @@ impl Manager {
             }
         }
         if skid_running {
-            if let Err(e) = self.start_skidbladnir() {
+            if let Err(e) = self.start_skidbladnir_impl() {
                 self.stop()?;
                 self.restore_transaction()?;
                 return Err(
@@ -492,14 +493,13 @@ impl Manager {
                 fs::remove_file(current)?;
             }
         }
-        // The release being activated never became current; kept, it would block installing it again.
+        // A release directory reserves its version even after the active receipt changes.
         if let Some(next) = transaction["next"]["version"].as_str() {
             let dir = self.root.join("releases").join(next);
             if safe_name(next) && restored.as_deref() != Some(next) && dir.exists() {
                 fs::remove_dir_all(dir)?;
             }
         }
-        // An install journal records the rollback target it replaced; a rollback journal does not.
         match transaction.get("previous_pointer") {
             Some(Value::Null) => {
                 let p = self.root.join("previous.json");
@@ -527,7 +527,7 @@ impl Manager {
         ));
         let prepared = self.root.join("data.restore");
         if prepared.exists() {
-            fs::remove_dir_all(&prepared)?;
+            backup::remove_partial_tree(&prepared)?;
         }
         copy_tree(backup, &prepared)?;
         if self.root.join("data").exists() {
@@ -537,8 +537,12 @@ impl Manager {
         Ok(())
     }
     pub fn rollback(&self) -> Result<Value> {
+        if self.root.join("transaction.json").exists() {
+            return Err("Recover the interrupted update before rolling back".into());
+        }
         self.idle()?;
         let previous: Value = read_json(&self.root.join("previous.json"))?;
+        let current = self.current()?.ok_or("No installed release to roll back")?;
         let receipt: Receipt = serde_json::from_value(previous["receipt"].clone())?;
         // Preflight executes the release's bundled node, so the version must name a directory in releases.
         if !safe_name(&receipt.version) {
@@ -548,10 +552,9 @@ impl Manager {
         self.stop()?;
         write_json(
             &self.root.join("transaction.json"),
-            &json!({"previous":receipt,"backup":previous["backup"]}),
+            &json!({"previous":receipt,"next":current,"backup":previous["backup"],"previous_pointer":null}),
         )?;
         self.restore_transaction()?;
-        fs::remove_file(self.root.join("previous.json"))?;
         Ok(
             json!({"rolled_back":receipt,"note":"Prior data restored. Services remain stopped; run start when ready."}),
         )
@@ -710,6 +713,12 @@ impl Manager {
             .is_ok_and(|page| page.contains("<title>Heimdall</title>"))
     }
     pub fn start_skidbladnir(&self) -> Result<Value> {
+        if self.root.join("transaction.json").exists() {
+            return Err("Recover the interrupted update before starting workers".into());
+        }
+        self.start_skidbladnir_impl()
+    }
+    fn start_skidbladnir_impl(&self) -> Result<Value> {
         let cfg = self.config()?;
         let dir = self.release()?;
         if !dir.join("skidbladnir/apps/api/server.mjs").exists() {
@@ -813,6 +822,7 @@ impl Manager {
                 "heimdall": Self::occupied(cfg.heimdall_port)
             },
             "pending_recovery": self.root.join("transaction.json").exists(),
+            "rollback_available": self.root.join("previous.json").is_file() && !self.root.join("transaction.json").exists(),
             "channel": cfg.channel,
             "root": self.root
         }))
@@ -980,7 +990,7 @@ pub fn newer(candidate: Option<&Value>, installed: Option<&str>) -> bool {
         .map(|v| {
             installed
                 .and_then(|s| semver::Version::parse(s).ok())
-                .map(|i| v > i)
+                .map(|i| v.cmp_precedence(&i).is_gt())
                 .unwrap_or(true)
         })
         .unwrap_or(false)
@@ -993,7 +1003,7 @@ pub fn select_release(list: &[Value], channel: &str) -> Option<Value> {
                 .ok()
                 .map(|v| (v, r))
         })
-        .max_by(|a, b| a.0.cmp(&b.0))
+        .max_by(|a, b| a.0.cmp_precedence(&b.0))
         .map(|(_, r)| r.clone())
 }
 fn download_asset(assets: &[Value], name: &str, path: &Path) -> Result<()> {

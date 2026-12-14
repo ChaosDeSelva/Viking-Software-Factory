@@ -95,16 +95,40 @@ const browser = await chromium.launch({
 });
 try {
   for (const aws of [false, true]) {
-    const app = createApp({ provider: aws ? new Fixture() : new Simulator(), env: { SINDRI_PORT: '14310' } });
+    const options = { provider: aws ? new Fixture() : new Simulator(), env: { SINDRI_PORT: '14310' } };
+    let app = createApp(options);
     await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${app.server.address().port}`;
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage(),
       errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    async function restartController() {
+      const port = app.server.address().port;
+      await app.close();
+      app = createApp(options);
+      await new Promise((resolve) => app.server.listen(port, '127.0.0.1', resolve));
+    }
     try {
+      if (aws) {
+        await page.route(
+          '**/api/events',
+          async (route) => {
+            await restartController();
+            await route.continue();
+          },
+          { times: 1 },
+        );
+      }
       await page.goto(base);
       await page.getByRole('status').filter({ hasText: 'Live' }).first().waitFor();
+      if (!aws) {
+        const reconnected = page.waitForResponse(
+          (response) => response.url() === base + '/api/events' && response.ok(),
+        );
+        await restartController();
+        await reconnected;
+      }
       await page.getByRole('link', { name: 'Skip to content' }).waitFor({ state: 'attached' });
       await page
         .getByRole('contentinfo', { name: 'Status and global' })

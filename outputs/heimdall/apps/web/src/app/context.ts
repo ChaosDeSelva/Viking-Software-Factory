@@ -7,6 +7,7 @@ import type { PageId } from "../lib/router";
 export interface Session {
   operator?: boolean;
   pairedSindri?: boolean;
+  approvalExpiresAt?: number;
 }
 
 export interface Heimdall {

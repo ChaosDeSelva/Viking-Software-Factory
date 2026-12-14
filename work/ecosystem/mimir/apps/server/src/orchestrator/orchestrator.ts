@@ -1605,9 +1605,13 @@ export class Orchestrator {
   ): Promise<string | null> {
     if (!this.git.has(worktree.id)) return null;
     try {
-      const diff = await this.git.diff(worktree.id);
-      this.recordArtifact(now, task, "diff", diff.patch);
-      const manifest = await this.git.changedFilesManifest(worktree.id);
+      const { patch, files, ...snapshot } = await this.git.diff(worktree.id);
+      this.recordArtifact(now, task, "diff", patch);
+      const manifest = {
+        worktreeId: worktree.id,
+        ...snapshot,
+        files: files.map(({ path, status }) => ({ path, status })),
+      };
       this.recordArtifact(now, task, "changed-files", JSON.stringify(manifest, null, 2));
       return manifest.headSha;
     } catch (err) {

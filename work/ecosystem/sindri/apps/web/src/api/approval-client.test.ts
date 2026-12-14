@@ -6,11 +6,11 @@ const json = (status: number, body: unknown) =>
 
 const SECRET = "S".repeat(43);
 
-function client() {
+function client(expiresAt = new Date(Date.now() + 3600000).toISOString()) {
   const fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     return url.endsWith("/v1/approval-session")
-      ? json(201, { approvalSecret: SECRET, principal: "local:me/web#aps_1", expiresAt: "x" })
+      ? json(201, { approvalSecret: SECRET, principal: "local:me/web#aps_1", expiresAt })
       : url.includes("/plans/")
         ? json(200, { plan: { id: "pl1" } })
         : url.endsWith("/pr")
@@ -28,6 +28,21 @@ function client() {
 }
 
 describe("approval session in the web client (audit M9)", () => {
+  it("relocks the controls at the server's deadline and omits the expired approval", async () => {
+    const expiry = Date.now() + 3600000;
+    const { api, sent } = client(new Date(expiry).toISOString());
+    await api.unlockApprovals("CODE");
+    expect(api.hasApprovalSession()).toBe(true);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(expiry);
+    try {
+      expect(api.hasApprovalSession()).toBe(false);
+      await api.approvePlan("p1");
+      expect(sent().at(-1)?.approval).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("unlocks with the pairing code and keeps the secret in memory only", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const { api, sent } = client();
@@ -87,6 +102,26 @@ describe("approval session in the web client (audit M9)", () => {
     await api.unlockApprovals("ABCDE-FGH23");
     await expect(api.approveSpec("s1")).rejects.toMatchObject({ code: "approval_required" });
     expect(api.hasApprovalSession()).toBe(false);
+  });
+
+  it("keeps a renewed pairing when the previous session's refusal arrives late", async () => {
+    let refuse!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      refuse = resolve;
+    });
+    let version = 0;
+    const fetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/v1/approval-session")
+        ? json(201, { approvalSecret: String(++version), principal: "p", expiresAt: "x" })
+        : pending,
+    );
+    const api = createApiClient({ baseUrl: "", getToken: () => "tok", fetch });
+    await api.unlockApprovals("ABCDE-FGH23");
+    const sent = api.approveSpec("s1");
+    await api.unlockApprovals("ABCDE-FGH23");
+    refuse(json(403, { error: { code: "approval_required", message: "expired" } }));
+    await expect(sent).rejects.toMatchObject({ code: "approval_required" });
+    expect(api.hasApprovalSession()).toBe(true);
   });
 
   it("forgets the secret on request, as sign-out does (audit L8)", async () => {

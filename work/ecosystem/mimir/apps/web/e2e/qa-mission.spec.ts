@@ -52,7 +52,7 @@ test("mission page is accessible while running and when complete", async ({ page
   const env = e2eInfo();
   const { project } = await api<{ project: { id: string } }>(env, "POST", "/v1/projects", {
     name: "qa-axe",
-    repoPath: env.repoPath,
+    repoPath: env.qaRepoPath,
   });
   const { mission } = await api<{ mission: { id: string } }>(env, "POST", "/v1/missions", {
     projectId: project.id,

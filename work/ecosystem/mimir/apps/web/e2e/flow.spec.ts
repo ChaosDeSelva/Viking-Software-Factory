@@ -7,17 +7,12 @@ import { e2eInfo } from "./info.js";
  * Full operator flow against a real server (scripts/dev-server.ts):
  * project → mission → crew → seed tasks → start → watch tasks complete → approve a blocked task
  * → inspector terminal → export JSON. axe runs on every screen.
- *
- * Enabled at integration with MIMIR_E2E=1 (needs T6, T7 and T12 on main).
  */
-test.skip(
-  process.env["MIMIR_E2E"] !== "1",
-  "full flow enabled at integration: set MIMIR_E2E=1 once T6/T7/T12 land",
-);
+test.skip(process.env["MIMIR_E2E"] !== "1", "set MIMIR_E2E=1 to run the full operator flow");
 
 async function nav(page: Page, name: string) {
   await page
-    .getByRole("navigation", { name: "Main" })
+    .getByRole("navigation")
     .getByRole("link", { name: new RegExp(`^${name}`) })
     .click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -29,25 +24,33 @@ test("operator flow end to end", async ({ page }) => {
   await page.getByLabel("Auth token").fill(env.token);
   await page.getByRole("button", { name: "Connect" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-  await expect(page.getByTestId("connection")).toHaveText(/Live|Connecting/);
+  await expect(page.getByRole("status").filter({ hasText: "Connection: Live" })).toBeVisible();
   await expectAccessible(page, "overview");
 
   // Project
   await nav(page, "Projects");
   await expectAccessible(page, "projects");
-  await page.getByLabel("Name").fill("e2e");
-  await page.getByLabel("Repository path").fill(env.repoPath);
-  await page.getByLabel("Test command").fill("npm test");
-  await page.getByLabel(/Protected branches/).fill("main");
+  await page.getByRole("button", { name: "New project" }).first().click();
+  const projectForm = page.getByRole("dialog", { name: "New project" });
+  await projectForm.getByRole("textbox", { name: "Name" }).fill("e2e");
+  await projectForm.getByRole("textbox", { name: "Repository path" }).fill(env.repoPath);
+  await projectForm.getByRole("textbox", { name: "Test command" }).fill("npm test");
+  await projectForm.getByRole("textbox", { name: /Protected branches/ }).fill("main");
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByText("Created project e2e.")).toBeVisible();
+  await projectForm.getByRole("button", { name: "Close" }).click();
 
   // Mission (a crew needs a missionId, so the mission comes first)
   await nav(page, "Missions");
   await expectAccessible(page, "missions");
-  await page.getByLabel("Project").selectOption({ label: "e2e" });
+  await page.getByRole("button", { name: "New mission" }).first().click();
+  const missionForm = page.getByRole("dialog", { name: "New mission" });
+  await missionForm.getByRole("button", { name: /^Project/ }).click();
+  await page.getByRole("option", { name: /^e2e\b/ }).click();
   await page.getByLabel("Objective").fill("E2E mission");
   await page.getByRole("button", { name: "Create mission" }).click();
+  await expect(missionForm.getByText(/Created mission/)).toBeVisible();
+  await missionForm.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("link", { name: "E2E mission" })).toBeVisible();
   const missionHref = await page.getByRole("link", { name: "E2E mission" }).getAttribute("href");
   const missionId = (missionHref ?? "").split("/").pop() ?? "";
@@ -55,12 +58,17 @@ test("operator flow end to end", async ({ page }) => {
   // Crew
   await nav(page, "Crews");
   await expectAccessible(page, "crews");
-  await page.getByLabel("Mission").selectOption({ label: "E2E mission" });
+  await page.getByRole("button", { name: "New crew" }).first().click();
+  const crewForm = page.getByRole("dialog", { name: "New crew" });
+  await crewForm.getByLabel("Mission").click();
+  await page.getByRole("option", { name: "E2E mission" }).click();
   await page.getByRole("checkbox", { name: "implementer" }).check();
-  await page.getByLabel("Agent kind for implementer").selectOption("shell");
+  await page.getByRole("combobox", { name: "Agent kind for implementer" }).click();
+  await page.getByRole("option", { name: "shell" }).click();
   await page.getByLabel("Max concurrent tasks").fill("2");
   await page.getByRole("button", { name: "Create crew" }).click();
   await expect(page.getByText(/Created crew/)).toBeVisible();
+  await crewForm.getByRole("button", { name: "Close" }).click();
   const crewHref = await page.getByRole("link", { name: "default" }).first().getAttribute("href");
   const crewId = (crewHref ?? "").split("/").pop() ?? null;
 

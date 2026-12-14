@@ -36,6 +36,12 @@
     "repoIntegrated": false
   },
   {
+    "project": "bifrost",
+    "sourceImage": "bifrost/assets/banner.png",
+    "site": "bifrost",
+    "repoIntegrated": false
+  },
+  {
     "project": "skidbladnir",
     "sourceImage": "Moonlit Skidbladnir_ A Norse Magical Voyage.png",
     "site": "skidbladnir",

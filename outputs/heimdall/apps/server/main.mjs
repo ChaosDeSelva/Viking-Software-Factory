@@ -293,6 +293,10 @@ export async function startHeimdall(options = {}) {
           { status: 401 },
         );
       }
+      if (session.approvalSecret && session.approvalExpiresAt <= Date.now()) {
+        session.approvalSecret = null;
+        saveSessions();
+      }
       // Sliding expiry: a session in use is renewed (at most daily) and lasts a week from then.
       if (session.expires - Date.now() < SESSION_MS - 86400000) {
         session.expires = Date.now() + SESSION_MS;
@@ -313,6 +317,9 @@ export async function startHeimdall(options = {}) {
         return json(res, 200, {
           operator: session.operator,
           pairedSindri: !!session.approvalSecret,
+          ...(session.approvalSecret && session.approvalExpiresAt
+            ? { approvalExpiresAt: session.approvalExpiresAt }
+            : {}),
         });
       if (path === "/api/unlock" && req.method === "POST") {
         if (Date.now() < attempts.unlock.lockedUntil)
@@ -355,6 +362,8 @@ export async function startHeimdall(options = {}) {
             },
           );
         session.approvalSecret = r.approvalSecret;
+        const expiresAt = Date.parse(r.expiresAt);
+        session.approvalExpiresAt = Number.isFinite(expiresAt) ? expiresAt : undefined;
         saveSessions();
         return json(res, 200, { paired: true, expiresAt: r.expiresAt });
       }
@@ -726,7 +735,8 @@ export async function startHeimdall(options = {}) {
               { status: 409 },
             );
         }
-        if (route.source === "sindri" && !session.approvalSecret)
+        const approval = route.source === "sindri" ? session.approvalSecret : null;
+        if (route.source === "sindri" && !approval)
           throw Object.assign(
             Error(
               "Pair with Sindri in Connections before issuing its controls",
@@ -775,7 +785,7 @@ export async function startHeimdall(options = {}) {
             "idempotency-key": key + step,
             "x-heimdall-audit": key,
             ...(route.source === "sindri" && route.approval
-              ? { "x-sindri-approval": session.approvalSecret }
+              ? { "x-sindri-approval": approval }
               : {}),
           });
           // A chained control's first steps (submit before approve). A step already done (a
@@ -850,7 +860,7 @@ export async function startHeimdall(options = {}) {
             route.source === "sindri" &&
             e.status === 403 &&
             e.code === "approval_required";
-          if (unpaired) {
+          if (unpaired && session.approvalSecret === approval) {
             session.approvalSecret = null;
             saveSessions();
           }
@@ -869,7 +879,9 @@ export async function startHeimdall(options = {}) {
               : working
                 ? "The source is still working on this request. Check the Pipeline, and send again later to collect the result."
                 : unpaired
-                  ? "Sindri no longer accepts this approval pairing. Pair again under Connections, then send again."
+                  ? session.approvalSecret
+                    ? "The previous approval pairing expired. Send the command again with the current pairing."
+                    : "Sindri no longer accepts this approval pairing. Pair again under Connections, then send again."
                   : hub.clean(e.message),
             confirmed: false,
             ...(final ? {} : { retryable: true }),

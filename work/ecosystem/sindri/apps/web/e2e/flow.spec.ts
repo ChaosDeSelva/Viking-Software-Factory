@@ -1,3 +1,4 @@
+import { nav } from "./navigation.js";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createTempRepo, type TempRepo } from "@sindri/testing";
@@ -39,18 +40,6 @@ async function expectNoSeriousA11yViolations(page: Page, label: string) {
 
 /** The app's notice region (loading placeholders also use role=status). */
 const notice = (page: Page) => page.locator('div[role="status"][aria-live="polite"]');
-
-/** Project tabs live in the top bar; global pages (Projects, Settings, …) in the bottom bar. */
-async function nav(page: Page, name: string) {
-  const label = new RegExp(`^${name}( \\d+)?$`);
-  const link = page
-    .getByRole("navigation", { name: /^(Project pages|Global pages)$/ })
-    .getByRole("link", { name: label })
-    .first();
-  if (await link.isVisible()) return link.click();
-  await page.getByRole("button", { name: /^Project pages \(current:/ }).click();
-  await page.getByRole("menuitem", { name: label }).click();
-}
 
 test("Ask shows the current screen before a question and submits its context", async ({ page }) => {
   const questions: unknown[] = [];
@@ -266,9 +255,27 @@ test("create project, bootstrap, intake, draft, answer, approve, plan, execute, 
   await page.getByRole("button", { name: "Submit for review", exact: true }).click();
   await expect(notice(page)).toContainText("Submitted v2 for review");
   // Approvals need the pairing code from the server terminal (audit M9); e2e/server.ts fixes it.
-  await page.getByLabel("Approval pairing code", { exact: true }).fill("E2EPA-IRCDE");
-  await page.getByRole("button", { name: "Unlock approvals", exact: true }).click();
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.route(
+    "**/v1/approval-session",
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), expiresAt: new Date(Date.now() + 1500).toISOString() },
+      });
+    },
+    { times: 1 },
+  );
+  const pairingCode = page.getByLabel("Approval pairing code", { exact: true });
+  const unlock = page.getByRole("button", { name: "Unlock approvals", exact: true });
+  const approveSpec = page.getByRole("button", { name: "Approve", exact: true });
+  await pairingCode.fill("E2EPA-IRCDE");
+  await unlock.click();
+  await expect(approveSpec).toBeEnabled();
+  await expect(approveSpec).toBeDisabled();
+  await pairingCode.fill("E2EPA-IRCDE");
+  await unlock.click();
+  await approveSpec.click();
   await expect(notice(page)).toContainText("Approved v2");
   await expect(page.getByRole("navigation", { name: "Versions", exact: true })).toContainText(
     "v2 (approved)",

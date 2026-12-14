@@ -327,6 +327,11 @@ fn services_start_report_and_stop_through_launchd_with_escaped_plists() {
         "Authorization: Bearer secret-token\n"
     );
     assert!(!stub.calls().contains("secret-token"));
+    assert!(stub
+        .calls()
+        .lines()
+        .filter(|call| call.ends_with("/v1/missions"))
+        .all(|call| call.contains("--noproxy 127.0.0.1")));
     assert!(!home.join("auth-header.tmp").exists());
     stub.write("missions.json", r#"{"missions":[{"status":"completed"},{"status":"failed"},{"status":"cancelled"},{"status":"draft"}]}"#);
     assert_eq!(ok(&stub, &home, &["stop"]), json!({"stopped":true}));

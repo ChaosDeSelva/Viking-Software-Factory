@@ -198,6 +198,24 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const deadline = session.approvalExpiresAt;
+    if (!session.pairedSindri || !deadline) return;
+    let timer: number;
+    function waitForDeadline(expiresAt: number) {
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        timer = window.setTimeout(() => waitForDeadline(expiresAt), Math.min(remaining, 2_147_483_647));
+        return;
+      }
+      setSession((current) =>
+        current.approvalExpiresAt === expiresAt ? { ...current, pairedSindri: false } : current,
+      );
+    }
+    waitForDeadline(deadline);
+    return () => window.clearTimeout(timer);
+  }, [session.approvalExpiresAt, session.pairedSindri]);
+
+  useEffect(() => {
     api("session")
       .then((s) => {
         setSession(s);
@@ -262,7 +280,7 @@ export function App() {
       setParams({ project: urlId }, { replace: true });
   }, [state, urlId, urlProject]);
   const setProject = useCallback(
-    (key: string) => {
+    (key: string, id?: string) => {
       setStoredProject(key);
       writeLocal("heimdall-project", key);
       if (key !== "all") {
@@ -272,7 +290,7 @@ export function App() {
       }
       const row = all.activeProjects.find((p) => projectKey(p) === key);
       setParams(
-        { project: key === "all" ? null : (row?.id ?? key) },
+        { project: key === "all" ? null : (id ?? row?.id ?? key), inspect: null, task: null },
         { replace: true },
       );
     },
@@ -322,22 +340,26 @@ export function App() {
     const long = isLong(sent);
     setBusy(true);
     setCommandError("");
+    const payload = JSON.stringify({
+      ...command,
+      body: {
+        ...command.body,
+        ...("reason" in command.body &&
+        !command.action.startsWith("supervisor.")
+          ? { reason }
+          : {}),
+      },
+      reason,
+    });
+    // A resend of the same request keeps its key, so the source answers it only once.
+    if (commandAttempt.current?.payload !== payload)
+      commandAttempt.current = { payload, key: crypto.randomUUID() };
+    const attempt = commandAttempt.current;
+    const progressHref = hrefFor("in-progress", { project: urlId });
+    const stillViewingRequest = () =>
+      commandAttempt.current === attempt &&
+      location.pathname + location.search + location.hash === progressHref;
     try {
-      const payload = JSON.stringify({
-        ...command,
-        body: {
-          ...command.body,
-          ...("reason" in command.body &&
-          !command.action.startsWith("supervisor.")
-            ? { reason }
-            : {}),
-        },
-        reason,
-      });
-      // A resend of the same request keeps its key, so the source answers it only once.
-      if (commandAttempt.current?.payload !== payload)
-        commandAttempt.current = { payload, key: crypto.randomUUID() };
-      const attempt = commandAttempt.current;
       // Drafting and planning take minutes: close the dialog and show progress instead.
       if (long) {
         setCommand(null);
@@ -345,7 +367,7 @@ export function App() {
         // The form that sent it is cleared now (no second click sends it twice), and the drawer
         // closes on In progress, where the progress and then the result show.
         hooks.onSent?.();
-        navigate(hrefFor("in-progress", { project: urlId }));
+        navigate(progressHref);
         setPending((p) => [
           ...p,
           {
@@ -369,12 +391,22 @@ export function App() {
       // Confirmed: from here on nothing counts as a command failure.
       if (!long) setCommand(null);
       hooks.onSuccess?.(r);
-      notify(
-        long
-          ? `${commandTitle(sent.action, sent.body)}: done. Current state is shown.`
-          : "Source confirmed the request. Current state is shown.",
-        "success",
-      );
+      if (long && !stillViewingRequest())
+        toast.current?.({
+          title: `${commandTitle(sent.action, sent.body)}: done.`,
+          tone: "success",
+          action: {
+            label: "View completed work",
+            onClick: () => navigate(r?.execution ? hrefFor("pipeline", { project: urlId }) : progressHref),
+          },
+        });
+      else
+        notify(
+          long
+            ? `${commandTitle(sent.action, sent.body)}: done. Current state is shown.`
+            : "Source confirmed the request. Current state is shown.",
+          "success",
+        );
       if (result.followUp)
         notify(
           `${commandTitle(sent.action, sent.body)}: the first step went through, but ${commandTitle(result.followUp.action).toLowerCase()} did not (${result.followUp.message}). Use the button on the record to try it again.`,
@@ -392,6 +424,7 @@ export function App() {
       setReloadKey((n) => n + 1);
       if (sent.action === "project.profile")
         setProfileSaved({ id: sent.id, harness: r?.harness ?? null });
+      if (long && !stillViewingRequest()) return;
       // A started run also returns its plan, so test for the run first.
       if (r?.execution) navigate(hrefFor("pipeline", { project: urlId }));
       // A new request, or a spec or plan that took minutes to draft: close the drawer and show
@@ -404,8 +437,11 @@ export function App() {
         navigate(hrefFor("in-progress", { project: urlId }));
       else if (r?.spec) open("specs", r.spec);
       else if (r?.plan) open("plans", r.plan);
-      else if (r?.project) open("projects", r.project);
-      else if (r?.intake) open("intakes", r.intake);
+      else if (r?.project) {
+        if (sent.action === "project.create")
+          setProject(projectKey(r.project), r.project.id);
+        open("projects", r.project);
+      } else if (r?.intake) open("intakes", r.intake);
       else if (r?.artifactId)
         open("artifact", {
           id: r.artifactId,
@@ -413,29 +449,42 @@ export function App() {
           ...r,
         });
     } catch (e) {
+      const pairingRequired = (e as R).code === "pairing_required";
+      if (pairingRequired) void refreshSession().catch(() => {});
+      const error = commandErrorText(e as Error & R);
+      if (long && !stillViewingRequest()) {
+        toast.current?.({
+          title: `${commandTitle(sent.action, sent.body)} failed`,
+          description: error,
+          tone: "danger",
+          action: {
+            label: "Review failed request",
+            onClick: () => {
+              navigate(progressHref);
+              commandAttempt.current = pairingRequired ? null : attempt;
+              commandHooks.current = hooks;
+              setCommand(sent);
+              setReason(reason);
+              setCommandError(error);
+            },
+          },
+        });
+        return;
+      }
       if (hooks.onError?.(e as Error)) {
         setCommand(null);
         return;
       }
-      // A long command's dialog was closed: reopen it with the error, so sending again
-      // continues the same request.
-      if (long) {
-        commandHooks.current = hooks;
-        setCommand(sent);
-      }
-      setCommandError(commandErrorText(e as Error & R));
-      // Decided elsewhere meanwhile: show the current decision behind the dialog.
+      if (long) setCommand(sent);
+      setCommandError(error);
       if ((e as R).code === "already_decided") {
         void api("snapshot").then(setState, () => {});
         setReloadKey((n) => n + 1);
       }
-      if ((e as R).code === "pairing_required") {
-        // Sindri keeps its refusal for this key, so the attempt after pairing needs a new one.
-        commandAttempt.current = null;
-        void refreshSession().catch(() => {});
-      }
+      // Sindri keeps its refusal for this key, so the attempt after pairing needs a new one.
+      if (pairingRequired) commandAttempt.current = null;
     } finally {
-      setBusy(false);
+      if (!long) setBusy(false);
     }
   }
 

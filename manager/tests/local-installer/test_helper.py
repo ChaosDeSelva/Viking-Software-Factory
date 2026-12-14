@@ -66,6 +66,7 @@ class LocalInstallerTests(unittest.TestCase):
             stderr=subprocess.STDOUT,
             text=True,
             timeout=30,
+            umask=0o077,
         )
         self.assertFalse(list(temp.iterdir()))
         if expected is None:
@@ -114,6 +115,8 @@ class LocalInstallerTests(unittest.TestCase):
             ("copy-opt-in", "0.3.0", ["core", "companion"], "0.3.0+local.1",
              {"flags": ["--skip-build", "--copy-access"]}),
             ("lock-retry", "0.3.1", ["core"], "0.3.1+local.1", {"env_overrides": {"LOCK": "1"}}),
+            ("post-install-locks", "0.3.1", ["core"], "0.3.1+local.1",
+             {"flags": ["--skip-build", "--copy-access"], "env_overrides": {"LOCK_READS": "status,access"}}),
             ("racing-install", "0.3.0", full, None, {"env_overrides": {"RACE": "1"}}),
             ("missing-package", "0.3.0", full, None, {"env_overrides": {"CORRUPT_PACKAGE": "1"}}),
             ("unexpected-required-package", "0.3.0", ["core"], None, {"env_overrides": {"ADD_REQUIRED": "1"}}),

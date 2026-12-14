@@ -1,3 +1,4 @@
+import { nav } from "./navigation.js";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { createTempRepo, type TempRepo } from "@sindri/testing";
@@ -93,19 +94,13 @@ test("research question form and document view", async ({ page }) => {
   await page.getByLabel("API token", { exact: true }).fill(E2E_TOKEN);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   // Independent of other specs sharing the server: go to Projects instead of the empty Overview.
-  await page
-    .getByRole("navigation", { name: "Global pages" })
-    .getByRole("link", { name: /^Projects( \d+)?$/ })
-    .click();
+  await nav(page, "Projects");
   await page.getByLabel("Name", { exact: true }).fill("Totals");
   await page.getByLabel("Repository path", { exact: true }).fill(repo.path);
   await page.getByRole("button", { name: "Create project", exact: true }).click();
   await expect(notice(page)).toContainText("Created project Totals");
 
-  await page
-    .getByRole("navigation", { name: "Project pages" })
-    .getByRole("link", { name: /^Inbox( \d+)?$/ })
-    .click();
+  await nav(page, "Inbox");
   await page.getByRole("radio", { name: "Research", exact: true }).click();
   const form = page.getByRole("form", { name: "Research question", exact: true });
   await expect(form.getByLabel("Project code", { exact: true })).toBeChecked();
@@ -114,15 +109,15 @@ test("research question form and document view", async ({ page }) => {
   ).toBeDisabled();
   await expectNoSeriousA11yViolations(page, "research form");
   await form.getByLabel("Question", { exact: true }).fill("How are invoices totalled?");
-  await form.getByLabel("Web", { exact: true }).check();
+  await expect(form.getByLabel("Web", { exact: true })).toBeDisabled();
   await form.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(notice(page)).toContainText('Added research question "How are invoices totalled?"');
   const row = page.getByRole("button", { name: /How are invoices totalled\?/ });
   await expect(row).toContainText("Research");
   await row.click();
-  await expect(page.getByRole("article", { name: "Intake detail", exact: true })).toContainText(
-    "Project code, Web",
-  );
+  const detail = page.getByRole("article", { name: "Intake detail", exact: true });
+  await expect(detail).toContainText("Project code");
+  await expect(detail).not.toContainText("Project code, Web");
 
   const projectId = new URL(page.url()).hash.match(/project=([^&]+)/)?.[1] ?? "";
   expect(projectId).not.toBe("");

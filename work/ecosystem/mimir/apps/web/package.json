@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@factory/docs": "0.1.18",
-    "@factory/ui": "0.1.13",
+    "@factory/ui": "0.1.20",
     "@mimir/protocol": "workspace:*",
     "@mimir/sdk": "workspace:*",
     "react": "^19.3.0",

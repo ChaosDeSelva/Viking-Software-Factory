@@ -11,6 +11,7 @@ import re
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +19,41 @@ REPO = HERE.parents[1]
 spec = importlib.util.spec_from_file_location('package_runtime', HERE / 'package-runtime.py')
 packager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
+
+
+class BifrostBundle(unittest.TestCase):
+    def test_installed_binary_carries_its_own_notices_without_a_source_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            installed = root / 'releases/0.3.0/bifrost'
+            installed.mkdir(parents=True)
+            files = {'bifrost': b'fixture binary', 'LICENSE': b'fixture license', 'NOTICE': b'fixture notice'}
+            for name, content in files.items():
+                (installed / name).write_bytes(content)
+            component = root / 'stage/bifrost'
+            packager.stage_bifrost(installed / 'bifrost', component, root / 'source/bifrost')
+            archive = root / 'bifrost.zip'
+            packager.archive_component(component, archive)
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertEqual({name: bundle.read(name) for name in bundle.namelist()}, files)
+
+    def test_developer_binary_requires_the_complete_source_notices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / 'built/bifrost'
+            binary.parent.mkdir()
+            binary.write_text('fixture binary')
+            source = root / 'source/bifrost'
+            source.mkdir(parents=True)
+            (source / 'LICENSE').write_text('source license')
+            target = root / 'stage/bifrost'
+            with self.assertRaisesRegex(SystemExit, 'LICENSE and NOTICE'):
+                packager.stage_bifrost(binary, target, source)
+            self.assertFalse(target.exists())
+            (source / 'NOTICE').write_text('source notice')
+            packager.stage_bifrost(binary, target, source)
+            self.assertEqual((target / 'LICENSE').read_text(), 'source license')
+            self.assertEqual((target / 'NOTICE').read_text(), 'source notice')
 
 
 class DeploymentContents(unittest.TestCase):
@@ -63,7 +99,7 @@ class LocalFactoryFiles(unittest.TestCase):
         directory = REPO / 'outputs/local-factory'
         packaged = set(packager.local_factory_files(directory))
         source = (directory / 'factory.mjs').read_text()
-        imports = re.findall(r'''from\s*['"](\./[^'"]+)['"]''', source)
+        imports = re.findall(r'''(?:\bfrom\s*|\bimport\s*\(\s*)['"](\./[^'"]+)['"]''', source)
         self.assertIn('./launcher.mjs', imports)
         for name in imports:
             self.assertIn((directory / name).resolve(), packaged, name)

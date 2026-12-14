@@ -65,6 +65,16 @@ def deploy_brokkr(source, target):
     deploy_app(source, 'cli', target / 'apps/cli')
     copy(source / 'harnesses', target / 'harnesses')
 
+def stage_bifrost(binary, target, source):
+    notices = ('LICENSE', 'NOTICE')
+    for directory in (binary.parent, source):
+        if all((directory / name).is_file() for name in notices):
+            copy(binary.resolve(), target / 'bifrost')
+            for name in notices:
+                copy(directory / name, target / name)
+            return
+    raise SystemExit(f'Bifrost requires LICENSE and NOTICE beside {binary} or in {source}.')
+
 def archive_component(component, archive):
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as bundle:
         for parent, dirs, files in os.walk(component, followlinks=False):
@@ -123,8 +133,7 @@ def package(args,root,out,stage):
   if src.exists():copy(src,skid/item)
  run(['npm','ci','--omit=dev','--ignore-scripts'],skid)
  if args.bifrost:
-  copy(args.bifrost.resolve(),stage/'bifrost/bifrost')
-  for name in ['LICENSE','NOTICE']:copy(legal.parent/'bifrost'/name,stage/'bifrost'/name)
+  stage_bifrost(args.bifrost,stage/'bifrost',legal.parent/'bifrost')
  if args.hulder:copy(args.hulder.resolve(),stage/'hulder/Hulder.app')
  if args.companion:copy(args.companion.resolve(),stage/'companion/Viking Factory.app')
  manifest={'schema':1,'version':args.version,'channel':'preview','platform':'macos-arm64','data_schema':1,'packages':[]}

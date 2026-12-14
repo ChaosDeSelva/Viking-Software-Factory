@@ -5,9 +5,12 @@ import { join } from 'node:path';
 export const DEFAULT_FLEET = { version: 1, workers: [{ id: 'local-mac', runtime: 'cli', capacity: 2, agentKinds: ['codex', 'claude', 'opencode', 'gemini', 'pi'] }] };
 
 /** The fleet file Mimir reads, created with one local worker only when the fleet runtime needs one and none exists. */
-export function ensureFleetConfig(env, root, runtime, fs = { existsSync, writeFileSync }) {
+export function ensureFleetConfig(env, root, runtime, fs = { writeFileSync }) {
   const path = env.MIMIR_FLEET_CONFIG || join(root, 'fleet.json');
-  if (runtime === 'fleet' && !fs.existsSync(path)) fs.writeFileSync(path, JSON.stringify(DEFAULT_FLEET, null, 2), { mode: 0o600 });
+  if (runtime === 'fleet') {
+    try { fs.writeFileSync(path, JSON.stringify(DEFAULT_FLEET, null, 2), { flag: 'wx', mode: 0o600 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
   return path;
 }
 
@@ -21,7 +24,7 @@ const slow = error => error?.code === 'ETIMEDOUT' || error?.signal === 'SIGTERM'
 export function checkLogins(runtime, { codex, claude }, exec) {
   try { if (runtime !== 'ssh') exec(codex, ['login', 'status'], { stdio: 'pipe', timeout: 30000 }); }
   catch (error) { throw new Error(slow(error) ? 'Codex did not answer its login check within 30 seconds. Try starting the factory again.' : 'Codex is unavailable or signed out. Open Codex and sign in, then restart the factory.'); }
-  try { if (!JSON.parse(exec(claude, ['auth', 'status'], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 })).loggedIn) throw Error(); }
+  try { if (JSON.parse(exec(claude, ['auth', 'status'], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 })).loggedIn !== true) throw Error(); }
   catch (error) { throw new Error(slow(error) ? 'Claude Code did not answer its login check within 30 seconds. Try starting the factory again.' : 'Claude Code is unavailable or signed out. Run claude auth login in Terminal, then restart the factory.'); }
 }
 
@@ -53,10 +56,10 @@ export function launcherDefaults(db, sindriDataDir, fs = { existsSync, writeFile
  * One shutdown shared by every signal and by a failed start: a second call waits for the first.
  * The access file goes first, then Heimdall, Sindri and Mimir; one step failing never skips the rest.
  */
-export function createShutdown({ accessFile, services, report = message => console.error(message), fs = { existsSync, unlinkSync } }) {
+export function createShutdown({ accessFile, ownsAccessFile = () => true, services, report = message => console.error(message), fs = { existsSync, unlinkSync } }) {
   let shutdown;
   return () => shutdown ??= (async () => {
-    try { if (accessFile && fs.existsSync(accessFile)) fs.unlinkSync(accessFile); }
+    try { if (accessFile && fs.existsSync(accessFile) && ownsAccessFile()) fs.unlinkSync(accessFile); }
     catch (error) { report('Shutdown error: ' + error.message); }
     for (const service of services()) { try { await service?.close(); } catch (error) { report('Shutdown error: ' + error.message); } }
   })();

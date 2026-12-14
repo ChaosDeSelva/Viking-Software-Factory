@@ -23,6 +23,7 @@ struct FactoryState {
     var workersLoaded = false
     var workersRunning = false
     var pendingRecovery = false
+    var rollbackAvailable = false
     var channel = "preview"
 
     init() {}
@@ -36,6 +37,7 @@ struct FactoryState {
         workersLoaded = value["skidbladnir_loaded"] as? Bool == true
         workersRunning = value["skidbladnir_healthy"] as? Bool == true
         pendingRecovery = value["pending_recovery"] as? Bool == true
+        rollbackAvailable = value["rollback_available"] as? Bool ?? installed
         channel = value["channel"] as? String ?? "preview"
     }
 
@@ -45,7 +47,7 @@ struct FactoryState {
 
     /// One line for the window, the menu and the menu bar tooltip.
     var headline: String {
-        if pendingRecovery { return "An update was interrupted: finish or undo it under Updates" }
+        if pendingRecovery { return "An update was interrupted: choose Finish interrupted update under Updates" }
         if !installed { return "Not installed yet: install the factory under Updates" }
         if healthy { return "Running · version \(version)" }
         if loaded { return "Starting or unhealthy · version \(version): run Check health" }
@@ -361,7 +363,7 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         workersButton.toolTip = showWorkerLogs
             ? "Skidbladnir is loaded but its dashboard has not answered. Open its log for details."
             : "Starts Skidbladnir, which manages worker machines using the simulator unless you configure AWS."
-        workersButton.isEnabled = s.hasWorkers && !s.workersRunning
+        workersButton.isEnabled = s.hasWorkers && !s.workersRunning && (!s.pendingRecovery || showWorkerLogs)
         openWorkersButton.isEnabled = s.hasWorkers
         hulderButton.isHidden = !s.hasHulder
 
@@ -369,7 +371,10 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         installUpdateButton.toolTip = updateAvailable
             ? "Downloads the newer release, verifies its signature, backs up your data and switches over. Waits until no run is in progress."
             : "Choose Check for updates to look for an installable factory release."
-        undoButton.isEnabled = s.installed && !s.pendingRecovery
+        undoButton.isEnabled = s.installed && s.rollbackAvailable && !s.pendingRecovery
+        undoButton.toolTip = s.rollbackAvailable
+            ? "Restores the release and data saved before the last update."
+            : "A completed update supplies the rollback backup."
         recoverButton.isEnabled = s.pendingRecovery
         recoverButton.toolTip = s.pendingRecovery
             ? "Completes or reverses an update that stopped part way (for example the Mac shut down)."

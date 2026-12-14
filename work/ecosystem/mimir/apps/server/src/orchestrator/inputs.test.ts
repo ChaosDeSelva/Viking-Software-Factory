@@ -259,6 +259,12 @@ describe("dependency inputs in .mimir/inputs/", () => {
     expect(diff).toContain("checked.txt");
     expect(diff).not.toContain(".mimir/inputs");
     const manifest = store.read(artifactsOf(h, b, "changed-files").at(-1)!.artifactId)!;
+    const changed = JSON.parse(manifest.toString("utf8"));
+    expect(changed).toMatchObject({
+      includesWorkingTree: true,
+      dirty: true,
+      files: expect.arrayContaining([{ path: "checked.txt", status: "added" }]),
+    });
     expect(manifest.toString("utf8")).not.toContain(".mimir/inputs");
     expect(artifactsOf(h, b).some((x) => x.kind === "report")).toBe(false);
     const tree = execFileSync("git", ["ls-tree", "-r", "--name-only", h.task(b).resultCommit!], {

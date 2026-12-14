@@ -83,7 +83,7 @@ viking recover
 
 Application checksums and the manifest signature are verified before activation. Archives are bounded, traversal is rejected, and internal links are resolved inside the installation. A staging failure leaves the current version intact. Active or paused missions prevent stopping or updating. Unknown execution state fails closed.
 
-Data is backed up while the managed services are stopped. Rollback restores both the prior application pointer and its data backup, retaining the replaced data separately. Services remain stopped after a manual rollback. Interrupted activation is recorded in `transaction.json`; run Recover update before further installation.
+Data is backed up while the managed services are stopped. **Undo last update** restores the prior release and its data backup, saves the replaced data separately, and leaves services stopped. You can install the discarded version again. If an update or rollback is interrupted, choose **Finish interrupted update** or run `viking recover` before installing or starting workers.
 
 Data schema 1 is the only supported schema. Releases that change it are refused until an explicit migration and recovery strategy is implemented. A new schema is never treated as safe just because the application version increased.
 
@@ -111,6 +111,8 @@ python3 manager/scripts/package-runtime.py \
 ```
 
 The bundle carries the `node` that is first on `PATH`, so put an official build from nodejs.org first: the packager refuses a Homebrew `node`, which links Homebrew libraries and would not start once copied. Use `--skip-build` only for an already verified local build. The packager uses production dependency deployments, preserves internal links, carries the Node license and retains project notices. Optional IDE binaries must be built and checked separately. Use `--companion` to include a separately built companion app in coordinated updates. Do not bundle an arbitrary personal IDE build for public release.
+
+For Bifrost, place its `LICENSE` and `NOTICE` beside the supplied binary, as they are in an installed release. When packaging a development build, the packager can also read both files from a `bifrost` source checkout beside the factory checkout.
 
 To make an app with a local bundle included:
 

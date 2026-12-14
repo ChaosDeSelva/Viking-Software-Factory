@@ -158,6 +158,10 @@ fn release_selection_newer_and_doctor_checks() {
     let c = json!({"tag_name":"v1.10.0"});
     assert!(newer(Some(&c), Some("1.9.9")));
     assert!(!newer(Some(&c), Some("1.10.0")));
+    assert!(!newer(
+        Some(&json!({"tag_name":"v1.10.0+release.2"})),
+        Some("1.10.0+local.1")
+    ));
     assert!(!newer(Some(&c), Some("2.0.0")));
     assert!(newer(Some(&c), None));
     assert!(

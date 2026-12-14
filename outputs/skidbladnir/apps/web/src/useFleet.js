@@ -16,40 +16,56 @@ export function useFleet() {
   const requests = useRef(new Map());
 
   useEffect(() => {
-    let live = true;
-    let source;
-    async function connect() {
+    const source = new EventSource('/api/events');
+    let credentials;
+    let sessionToken = '';
+    let snapshot;
+
+    function publish() {
+      if (!sessionToken || !snapshot) return;
+      setToken(sessionToken);
+      setData(snapshot);
+      setSessionError('');
+      setConnection('live');
+    }
+
+    source.onopen = async () => {
+      // A replacement controller can serve the first stream or any reconnect at the same URL.
+      const request = new AbortController();
+      credentials = request;
       try {
-        const res = await fetch('/api/session');
+        const res = await fetch('/api/session', { signal: request.signal });
         if (!res.ok) throw new Error('Cannot establish local session.');
         const session = await res.json();
-        if (!live) return;
-        setToken(session.token);
-        setSessionError('');
-        source = new EventSource('/api/events');
-        source.addEventListener('snapshot', (event) => {
-          if (!live) return;
-          setData(JSON.parse(event.data));
-          setConnection('live');
-        });
-        source.onerror = () => {
-          if (live) setConnection('reconnecting');
-        };
+        if (request.signal.aborted) return;
+        sessionToken = session.token;
+        publish();
       } catch (e) {
-        if (live) {
+        if (!request.signal.aborted) {
           setSessionError(e.message);
           setConnection('offline');
         }
       }
-    }
-    connect();
+    };
+    source.addEventListener('snapshot', (event) => {
+      snapshot = JSON.parse(event.data);
+      publish();
+    });
+    source.onerror = () => {
+      credentials?.abort();
+      sessionToken = '';
+      snapshot = null;
+      setToken('');
+      setConnection('reconnecting');
+    };
     return () => {
-      live = false;
-      source?.close();
+      credentials?.abort();
+      source.close();
     };
   }, [attempt]);
 
   const reconnect = useCallback(() => {
+    setToken('');
     setConnection('connecting');
     setAttempt((n) => n + 1);
   }, []);
@@ -57,6 +73,7 @@ export function useFleet() {
   /** POSTs with the session token; resolves to the JSON body, or throws the server's message. */
   const post = useCallback(
     async (path, body = {}) => {
+      if (!token) throw new Error('Wait for the local controller to reconnect and try again.');
       setBusy(true);
       const fingerprint = JSON.stringify([path, body]);
       if (!requests.current.has(fingerprint)) requests.current.set(fingerprint, crypto.randomUUID());

@@ -284,6 +284,14 @@ try {
   await closeInspector();
   await access();
   await status(page.getByRole("main"), "Not paired").waitFor();
+  source.intercept = (req, res) => {
+    if (req.url !== "/v1/approval-session") return false;
+    res.end(JSON.stringify({ approvalSecret: "brief-pairing", expiresAt: new Date(Date.now() + 1500).toISOString() }));
+    return true;
+  };
+  await pair();
+  await status(page.getByRole("main"), "Not paired").waitFor();
+  source.intercept = null;
   await pair();
   await nav("Pipeline");
   await stage("Review").getByRole("button", { name: /Exact invoice totals/ }).click();
@@ -468,10 +476,12 @@ try {
   // working instead of offering the record's next step (that would start the work twice).
   let releaseDraft;
   const draftHeld = new Promise((r) => (releaseDraft = r));
-  source.intercept = async (req) => {
+  source.intercept = async (req, res) => {
     if (req.url !== "/v1/director/draft") return false;
     await draftHeld;
-    return false;
+    res.writeHead(503);
+    res.end('{"error":{"code":"unavailable","message":"Draft provider is restarting"}}');
+    return true;
   };
   await draftSpec.click();
   await send("Draft it");
@@ -479,9 +489,28 @@ try {
   await inspector.waitFor({ state: "hidden" });
   await page.getByText(/an agent is reading the repository/).first().waitFor();
   assert.equal(await page.getByText("Next step", { exact: true }).count(), 0);
+  await nav("Pipeline");
   releaseDraft();
+  await page.getByRole("button", { name: "Review failed request" }).click();
+  assert.equal(await commandDialog.getByLabel("Reason", { exact: true }).inputValue(), "Draft it");
+  let finishDraft;
+  const retryHeld = new Promise((resolve) => { finishDraft = resolve; });
+  source.intercept = async (req) => {
+    if (req.url !== "/v1/director/draft") return false;
+    await retryHeld;
+    return false;
+  };
+  await commandDialog.getByRole("button", { name: "Confirm" }).click();
+  await landedInProgress();
+  await nav("Pipeline");
+  finishDraft();
+  const goToResult = page.getByRole("button", { name: "View completed work" });
+  await goToResult.waitFor();
+  assert.equal(new URL(page.url()).pathname, "/pipeline", "a background draft preserves navigation");
+  const draftKeys = source.requests.filter((r) => r.path === "/v1/director/draft").map((r) => r.headers["idempotency-key"]);
+  assert.equal(draftKeys.at(-1), draftKeys.at(-2), "reviewing a background failure preserves the original retry key");
+  await goToResult.click();
   source.intercept = null;
-  await confirmed();
   assert.deepEqual(lastPost("/v1/director/draft"), {
     projectId: "prj_demo",
     intakeId: "int_new01",
@@ -1009,6 +1038,24 @@ try {
   await wait(600);
   assert.match(await picker.innerText(), /Ledger app/);
   assert.equal(await stage("Specification").getByRole("button", { name: /Ledger export/ }).count(), 1);
+
+  console.log("New repository becomes the current project");
+  await nav("New work");
+  await page.getByText("Add a project", { exact: true }).click();
+  await page.getByLabel("Project name", { exact: true }).fill("New local tools");
+  await page.getByLabel("Absolute repository path").fill("/example/new-local-tools");
+  await page.getByRole("button", { name: "Review project creation" }).click();
+  await send("Connect the new repository");
+  await inspector.getByRole("heading", { name: "New local tools" }).waitFor();
+  const added = source.workflow.projects.find((p) => p.name === "New local tools");
+  assert.equal(new URL(page.url()).searchParams.get("project"), added.id);
+  await closeInspector();
+  await page.getByLabel("Intake title", { exact: true }).fill("First local ticket");
+  await page.getByLabel("Request", { exact: true }).fill("Check the new tools.");
+  await page.getByRole("button", { name: "Save intake" }).click();
+  await send("Save the first ticket");
+  await confirmed();
+  assert.equal(lastPost("/v1/intakes").projectId, added.id);
 
   console.log("Session expiry");
   // The browser drops the session cookie when its lifetime ends; the next request is refused.

@@ -28,6 +28,19 @@ test('the fleet runtime gets a private one-worker fleet file only when none exis
   assert.equal(existsSync(join(other, 'fleet.json')), false);
 });
 
+test('a fleet file created by another launcher wins during initialization', t => {
+  const root = temporary(t);
+  const operatorConfig = '{"version":1,"workers":[]}';
+  const path = ensureFleetConfig({}, root, 'fleet', {
+    existsSync,
+    writeFileSync(target, defaults, options) {
+      writeFileSync(target, operatorConfig, { flag: 'wx', mode: 0o600 });
+      writeFileSync(target, defaults, options);
+    },
+  });
+  assert.equal(readFileSync(path, 'utf8'), operatorConfig);
+});
+
 test('login checks apply Codex only to local runtimes and always check Claude Code', () => {
   const run = (runtime, answers) => {
     const calls = [];
@@ -44,7 +57,7 @@ test('login checks apply Codex only to local runtimes and always check Claude Co
   assert.match(run('fleet', { ...signedIn, 'codex-bin': killed }).error, /^Codex did not answer/);
   const failedCodex = run('fleet', { ...signedIn, 'codex-bin': Error('no') });
   assert.equal(failedCodex.calls.length, 1, 'Claude is not checked after Codex fails');
-  for (const answer of ['{"loggedIn":false}', '{}', 'not json', Error('absent')]) assert.match(run('ssh', { 'claude-bin': answer }).error, /^Claude Code is unavailable or signed out/, String(answer));
+  for (const answer of ['{"loggedIn":false}', '{"loggedIn":"false"}', '{}', 'not json', Error('absent')]) assert.match(run('ssh', { 'claude-bin': answer }).error, /^Claude Code is unavailable or signed out/, String(answer));
   assert.match(run('ssh', { 'claude-bin': timeout }).error, /^Claude Code did not answer its login check within 30 seconds/);
 });
 
@@ -126,6 +139,17 @@ test('build.sh builds the factory projects, then Skidbladnir', t => {
   assert.equal(status, 0);
   assert.match(stdout, /Build complete/);
   assert.deepEqual(log, ['brokkr', 'mimir', 'sindri', 'heimdall'].flatMap(p => [`pnpm install --frozen-lockfile in ${p}`, `pnpm build in ${p}`]).concat(['npm ci in skidbladnir', 'npm run build in skidbladnir']));
+});
+
+test('the Finder launcher returns the factory exit status after its prompt', t => {
+  const root = temporary(t), bin = join(root, '.local/bin');
+  mkdirSync(bin, { recursive: true });
+  const command = join(root, 'Start Factory.command');
+  copyFileSync(join(repository, 'outputs/local-factory/Start Factory.command'), command);
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 23\n', { mode: 0o755 });
+  const result = spawnSync('/bin/zsh', [command], { env: { HOME: root, PATH: '/usr/bin:/bin' }, input: '\n', encoding: 'utf8' });
+  assert.match(result.stdout, /Factory stopped with an error/);
+  assert.equal(result.status, 23);
 });
 
 test('a Skidbladnir build failure says the factory is still usable and exits with a distinct status', t => {

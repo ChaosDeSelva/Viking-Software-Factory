@@ -9,7 +9,7 @@ status map, Docs and the Guide chat.
 Install the packed tarball the same way the apps vendor Brokkr:
 
 ```json
-"@factory/ui": "file:vendor/factory/factory-ui-0.1.1.tgz"
+"@factory/ui": "file:vendor/factory/factory-ui-0.1.20.tgz"
 ```
 
 `react` and `react-dom` (^19.3) are peer dependencies.
@@ -60,4 +60,4 @@ import { AppShell, Page, PageHeader, StatusPill, LinkProvider } from "@factory/u
 | `pnpm typecheck` | Type-checks the code                                       |
 | `pnpm lint`      | Lints the code                                             |
 | `pnpm build`     | Builds `dist/`: ESM, `.d.ts` files and `styles.css`        |
-| `pnpm pack`      | Writes `factory-ui-0.1.1.tgz`                              |
+| `pnpm pack`      | Writes a tarball named for the current package version     |

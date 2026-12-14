@@ -9,6 +9,7 @@ test('dashboard hash routes parse, ignore non-route hashes and round-trip', () =
   assert.deepEqual(parseRoute(''), { page: 'fleet', workerId: null });
   assert.deepEqual(parseRoute('#/fleet'), { page: 'fleet', workerId: null });
   assert.deepEqual(parseRoute(href.fleet('sim-1')), { page: 'fleet', workerId: 'sim-1' });
+  assert.deepEqual(parseRoute('#/fleet/sim-1/'), { page: 'fleet', workerId: 'sim-1' });
   assert.deepEqual(parseRoute(href.launch()), { page: 'launch' });
   assert.deepEqual(parseRoute(href.history('sim-1')), { page: 'history', workerId: 'sim-1' });
   assert.deepEqual(parseRoute(href.history()), { page: 'history', workerId: null });
@@ -18,7 +19,11 @@ test('dashboard hash routes parse, ignore non-route hashes and round-trip', () =
     anchor: 'failed-worker-status',
   });
   assert.deepEqual(parseRoute('#/docs'), { page: 'docs', slug: null, anchor: null });
+  assert.deepEqual(parseRoute(href.docs(null, 'launch')), { page: 'docs', slug: null, anchor: 'launch' });
   assert.deepEqual(parseRoute('#/nowhere'), { page: 'not-found' });
+  for (const hash of ['#/fleet/partial%', '#/docs-old', '#/fleet/one/two', '#/launch/unknown']) {
+    assert.deepEqual(parseRoute(hash), { page: 'not-found' }, hash);
+  }
   // The skip link's #main must not navigate away.
   assert.equal(parseRoute('#main'), null);
   assert.equal(appHref('/docs/statuses#failed-worker-status'), '#/docs/statuses#failed-worker-status');
