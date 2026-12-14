@@ -66,6 +66,10 @@ const EXCLUDE = [
 ];
 
 const CONCURRENCY = Number(process.env["MIMIR_COVERAGE_CONCURRENCY"] ?? 4);
+if (!Number.isSafeInteger(CONCURRENCY) || CONCURRENCY < 1) {
+  console.error("MIMIR_COVERAGE_CONCURRENCY must be a positive integer");
+  process.exit(1);
+}
 
 function runPackage(pkg) {
   const dir = join(root, pkg);
