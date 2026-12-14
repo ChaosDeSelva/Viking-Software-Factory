@@ -9,7 +9,7 @@ status map, Docs and the Guide chat.
 Install the packed tarball the same way the apps vendor Brokkr:
 
 ```json
-"@factory/ui": "file:vendor/factory/factory-ui-0.1.20.tgz"
+"@factory/ui": "file:vendor/factory/factory-ui-0.1.21.tgz"
 ```
 
 `react` and `react-dom` (^19.3) are peer dependencies.

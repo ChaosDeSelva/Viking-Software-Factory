@@ -108,6 +108,24 @@ test("mission page is accessible while running and when complete", async ({ page
 
   await expect(page.getByText("3 of 3 tasks completed")).toBeVisible({ timeout: 30_000 });
   await expectAccessible(page, "mission page (completed, light)");
+  const breadcrumb = page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Missions" });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const frame = await breadcrumb.evaluate((link) => {
+    const swatch = document.createElement("span");
+    swatch.style.cssText = "color: var(--fg-muted); background-color: var(--bg-canvas)";
+    document.body.append(swatch);
+    const style = getComputedStyle(swatch);
+    const expected = [style.color, style.backgroundColor];
+    swatch.remove();
+    return {
+      actual: [getComputedStyle(link).color, getComputedStyle(document.body).backgroundColor],
+      expected,
+      duration: getComputedStyle(link).transitionDuration,
+    };
+  });
+  expect(frame.actual).toEqual(frame.expected);
+  expect(frame.duration).toBe("0s");
   await expectAccessible(page, "mission page (completed, dark)");
 });
