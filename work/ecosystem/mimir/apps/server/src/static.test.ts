@@ -7,8 +7,8 @@ import { AUTH, makeServer, type TestServer } from "./test-helpers.js";
 let dir: string;
 let webRoot: string;
 const servers: TestServer[] = [];
-const serve = (): TestServer => {
-  const s = makeServer({ webRoot });
+const serve = (sindriPort?: number): TestServer => {
+  const s = makeServer({ webRoot, ...(sindriPort ? { sindriPort } : {}) });
   servers.push(s);
   return s;
 };
@@ -36,6 +36,21 @@ describe("web app serving", () => {
     expect(res.body).toContain("<title>mimir</title>");
     expect(res.headers["cache-control"]).toBe("no-cache");
     expect(res.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("serves the configured guide origin on both direct mission links and the app entry", async () => {
+    writeFileSync(
+      join(webRoot, "index.html"),
+      "<!doctype html><html><head></head><body></body></html>",
+    );
+    const { app } = serve(14310);
+    for (const url of ["/missions", "/index.html"]) {
+      const get = await app.inject({ method: "GET", url });
+      expect(get.body).toContain('name="viking-sindri-origin" content="http://127.0.0.1:14310"');
+      const head = await app.inject({ method: "HEAD", url });
+      expect(head.body).toBe("");
+      expect(Number(head.headers["content-length"])).toBe(Buffer.byteLength(get.body));
+    }
   });
 
   it.each([

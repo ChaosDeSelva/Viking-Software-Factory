@@ -1,10 +1,14 @@
 # From ticket to delivery
 
-This is the whole path of one code change, with the screen you use at each step. A research question or a PR review takes the same path through steps 1 to 6 and ends differently: see [Research questions](/docs/research) and [PR reviews](/docs/pr-reviews). Screen names follow the redesigned layout: project tabs in the top bar (in Sindri grouped **Intake**, **Define**, **Execute**, **Ship & learn**; in Heimdall **Watch** and **Decide**), global things in the fixed bottom bar.
+Follow one change from a local Git folder to a verified result. For other kinds of work, see [Research questions](/docs/research) and [PR reviews](/docs/pr-reviews).
 
-> Screen names in this page come from one table in the docs package (`src/navigation.ts`). When a screen is renamed or moved, change it there and this page follows.
+## Start your first local project
 
-Before you start, you need three things from the terminal that started the factory: the **access token** (to sign in), the **approval pairing code** (to approve in Sindri), and for Heimdall its own **access token** and **operator code**. See [Sign in and unlock](/docs/operator-guide#sign-in-and-unlock).
+1. Open **Viking Factory Companion**. If the factory is stopped, click **Start factory**. Choose **Show sign-in codes**, then **Copy Sindri token**. Open **Sindri** in the factory window, paste the token into **API token** and click **Connect**.
+2. In Sindri, open {{screen:sindri.projects}}. Give the project a name and the absolute path to its local Git repository. Click **Create project**, then **Bootstrap** for that project and select it in the top bar.
+3. In {{screen:sindri.inbox}}, enter a **Change** and click **Add to inbox**. Open the item and choose **Draft spec from this**. In the Director, check the request and click **Draft spec**. Answer the blocking questions. In {{screen:sindri.specs}}, **Submit for review**, then **Approve**. If asked to unlock approvals, use **Copy pairing code** in the companion.
+4. In {{screen:sindri.plans}}, **Propose plan**, inspect its tasks, **Submit for review**, **Approve plan**, then **Execute plan**. Open the new run in {{screen:sindri.runs}}. On a narrow window, open the **Project pages** menu for these screens.
+5. When the run shows **Verified, awaiting review**, open {{screen:sindri.deliveries}}. [Check what QA tested](/docs/operator-guide#check-what-qa-tested), then [find the verified commit and create a local branch](/docs/operator-guide#find-the-verified-commit-and-create-a-local-branch).
 
 ## 0. Pick or add the project
 
@@ -22,7 +26,7 @@ Status: the intake is **Up to date**. If the tracker issue changes later it show
 
 ## 2. Draft the spec: {{screen:sindri.director}}
 
-- The Director reads the request and the project index and writes a draft spec. Drafting can take a few minutes.
+- Check the prefilled request and inbox item, then click **Draft spec**. The Director reads the request and the project index and writes a draft spec. Drafting can take a few minutes.
 - It lists **open questions**. Answer every **blocking** one. Each answer makes a new draft version.
 - The steward may already have a recommended answer; you can use it or write your own.
 
@@ -78,6 +82,7 @@ Status: delivery [Ready to export](/docs/statuses#ready-to-export-delivery-statu
 
 - On the delivery, press **Export local result**. It needs passing gates and your approval (pairing code); if asked, press **Approve local export** for each task.
 - Copy or download the **patch** and run the shown _apply_ command in your project folder. The _undo_ command reverses it.
+- To inspect the result on a named local branch, use the [verified commit](/docs/operator-guide#find-the-verified-commit-and-create-a-local-branch).
 - Merging and pushing is up to you. Nothing is merged or deployed automatically.
 
 Status: [Exported, not merged](/docs/statuses#exported-not-merged-delivery-status).

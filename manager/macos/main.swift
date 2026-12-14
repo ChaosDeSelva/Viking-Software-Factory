@@ -160,7 +160,13 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         view.addItem(withTitle: "Back", action: #selector(FactoryWindowController.factoryBack(_:)), keyEquivalent: "[")
         view.addItem(withTitle: "Forward", action: #selector(FactoryWindowController.factoryForward(_:)), keyEquivalent: "]")
         view.addItem(withTitle: "Reload Page", action: #selector(FactoryWindowController.factoryReload(_:)), keyEquivalent: "r")
-        view.addItem(withTitle: "Page Guide", action: #selector(FactoryWindowController.togglePageGuide(_:)), keyEquivalent: "?")
+        let guide = view.addItem(withTitle: "Page Guide", action: #selector(toggleGuideFromMenu), keyEquivalent: "g")
+        guide.target = self
+        guide.keyEquivalentModifierMask = [.control, .command]
+        let legacyGuide = view.addItem(withTitle: "Page Guide", action: #selector(toggleGuideFromMenu), keyEquivalent: "?")
+        legacyGuide.target = self
+        legacyGuide.isHidden = true
+        legacyGuide.allowsKeyEquivalentWhenHidden = true
         view.addItem(withTitle: "Copy Page Address", action: #selector(FactoryWindowController.copyPageAddress(_:)), keyEquivalent: "l")
         view.addItem(withTitle: "Open Page in Browser", action: #selector(FactoryWindowController.openPageInBrowser(_:)), keyEquivalent: "O")
         viewItem.submenu = view
@@ -305,15 +311,21 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         } else if let statusError {
             factoryWindowController?.statusFailed(statusError)
         }
-        let statusText = stateKnown ? s.headline : (statusError == nil ? "Checking the factory…" : "Status unavailable · run Check health")
+        let failure = statusError.map(FactoryStatusFailure.init)
+        let statusText = stateKnown ? s.headline : (failure?.companionTitle ?? "Checking the factory…")
         dot.textColor = stateKnown ? s.colour : .secondaryLabelColor
         menuStatus.title = statusText
         statusItem.button?.title = updateAvailable ? "V •" : "V"
         statusItem.button?.toolTip = "Viking Factory: " + statusText
         // While an action runs its "Working…" text stays; a background refresh must not replace it.
         guard !busy else { return }
-        headline.stringValue = statusText
-        headline.toolTip = statusError
+        if let failure, !stateKnown && failure.managerBusy {
+            headline.stringValue = statusText + "\n" + failure.detail
+            headline.toolTip = failure.detail
+        } else {
+            headline.stringValue = statusText
+            headline.toolTip = statusError
+        }
         controls.forEach { $0.isEnabled = true }
         guard stateKnown else {
             [startStop, codesButton, workersButton, openWorkersButton, installUpdateButton, undoButton, recoverButton].forEach { $0?.isEnabled = false }
@@ -555,6 +567,11 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         return controller
     }
     @objc private func openFactoryWindow() { factoryWindow.present() }
+    @objc private func toggleGuideFromMenu() {
+        let controller = factoryWindow
+        if controller.window?.isKeyWindow != true { controller.present() }
+        controller.togglePageGuide(nil)
+    }
     @objc private func selectFactoryTab(_ sender: NSMenuItem) { factoryWindow.present(FactoryTab(rawValue: sender.tag)) }
     @objc private func openHeimdall() { factoryWindow.present(.heimdall) }
     @objc private func openSindri() { factoryWindow.present(.sindri) }

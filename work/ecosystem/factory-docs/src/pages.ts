@@ -170,18 +170,26 @@ export function getPage(slug: string): DocPage | undefined {
   return pages.find((p) => p.slug === slug);
 }
 
-/** The opening paragraph of the published screen guide, including its inline Markdown. */
-export function screenIntroduction(app: AppId, screenId: string): string | undefined {
-  const screen = navScreen(app, screenId);
-  if (!screen) return undefined;
-  const { slug, anchor } = screenDoc(app, screen);
+export function docSection(slug: string, anchor: string) {
   const blocks = getPage(slug)?.body.split(/\n\s*\n/);
   if (!blocks) return undefined;
   const heading = blocks.findIndex(
     (block) => block.startsWith("## ") && headingAnchors(block)[0]?.anchor === anchor,
   );
   if (heading < 0) return undefined;
-  const paragraph = blocks[heading + 1]?.trim();
+  const next = blocks.findIndex((block, index) => index > heading && block.startsWith("## "));
+  return {
+    title: headingAnchors(blocks[heading]!)[0]!.text,
+    blocks: blocks.slice(heading + 1, next < 0 ? undefined : next),
+  };
+}
+
+/** The opening paragraph of the published screen guide, including its inline Markdown. */
+export function screenIntroduction(app: AppId, screenId: string): string | undefined {
+  const screen = navScreen(app, screenId);
+  if (!screen) return undefined;
+  const { slug, anchor } = screenDoc(app, screen);
+  const paragraph = docSection(slug, anchor)?.blocks[0]?.trim();
   return paragraph && !paragraph.startsWith("#") ? paragraph : undefined;
 }
 

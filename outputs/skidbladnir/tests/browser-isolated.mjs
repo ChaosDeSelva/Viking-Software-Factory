@@ -230,11 +230,10 @@ try {
         .waitFor();
 
       if (!aws) {
-        // Ask opens a drawer that hands over to Sindri's Overview (its Guide); project IDs are per app.
         await page.getByRole('button', { name: 'Ask', exact: true }).click();
         assert.equal(
           await drawer.getByRole('link', { name: 'Open the Guide in Sindri' }).getAttribute('href'),
-          'http://127.0.0.1:14310/#/overview',
+          'http://127.0.0.1:14310/?guide=skidbladnir.worker-detail#/docs/skidbladnir-screens?section=worker-detail',
         );
         await page.keyboard.press('Escape');
         await page.getByRole('link', { name: 'Docs', exact: true }).click();

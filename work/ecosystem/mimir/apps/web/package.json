@@ -16,7 +16,7 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test"
   },
   "dependencies": {
-    "@factory/docs": "0.1.15",
+    "@factory/docs": "0.1.18",
     "@factory/ui": "0.1.13",
     "@mimir/protocol": "workspace:*",
     "@mimir/sdk": "workspace:*",

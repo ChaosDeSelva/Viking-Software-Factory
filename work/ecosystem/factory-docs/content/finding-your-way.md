@@ -2,6 +2,14 @@
 
 All four apps share one layout.
 
+## What do you want to do?
+
+- [Start a first local project and run a plan](/docs/ticket-to-delivery#start-your-first-local-project)
+- [Find out why a task is waiting](/docs/operator-guide#find-your-next-action)
+- [Check which commit and tests QA reviewed](/docs/operator-guide#check-what-qa-tested)
+- [Find the verified commit and create a local branch](/docs/operator-guide#find-the-verified-commit-and-create-a-local-branch)
+- [Get a factory service answering again](/docs/troubleshooting#the-factory-isnt-answering)
+
 ## Top bar: this project
 
 The top bar holds the app switcher, the **project picker** and the tabs for the selected project. Every top-bar page shows only the selected project's data, or says **All projects** in its header when it shows everything. The app switcher keeps the selected project when you jump between Sindri, Mimir, Heimdall and Skidbladnir. On global pages the picker is disabled, because they cover every project.
@@ -36,7 +44,7 @@ Opens these pages. It keeps the app around them, so you can read next to your wo
 
 ## Ask
 
-Open **Ask** for a local explanation of the current screen and a link to its full guide. In Mimir and Skidbladnir, **Open the Guide in Sindri** takes you to follow-up questions. Sindri and Heimdall also show the interactive Guide on Overview as _Ask the factory_. It answers from these docs and a short summary of the selected project's state (counts and statuses of specs, plans, runs, deliveries, waiting decisions). It never performs actions or approvals; it tells you which screen to use. It is not the Director, which writes specs.
+Open **Ask** for a local explanation and a link to the current screen’s guide. In Mimir and Skidbladnir, **Open the Guide in Sindri** opens help for the same screen. You can ask how to do a task from the bundled docs. To ask about a particular run or waiting decision, select its project in Sindri or Heimdall and open **Ask** there. The Guide can read a summary of that project and point you to the screen where you can act.
 
 Good questions:
 
@@ -45,6 +53,8 @@ Good questions:
 - "Why can't I export this delivery?"
 
 ## The factory window
+
+Choose **Page Guide** in the Mac factory window’s toolbar to read about the current screen. Search for a job such as “first project,” “waiting for approval” or “QA commit,” then open the matching walkthrough.
 
 On a Mac with the Viking Factory menu bar app, **Open Factory Window** (`⌘O`, or **Open Heimdall** in the companion) shows every page in one app window instead of browser tabs. Its toolbar has a tab each for Heimdall, Sindri, Mimir, Skidbladnir and Docs (`⌘1` … `⌘5`), **Back**, **Forward** and **Reload** (`⌘[`, `⌘]`, `⌘R`), and **Open in Browser** (`⇧⌘O`) for the current page. Each tab remembers its last page, and sign-ins persist across launches; signing in to a browser is separate. Downloads such as patches go to your Downloads folder. Links outside the factory open in your default browser. While the window is open the app sits in the Dock and in `⌘Tab`; the setup and update window is now called _Viking Factory Companion_.
 

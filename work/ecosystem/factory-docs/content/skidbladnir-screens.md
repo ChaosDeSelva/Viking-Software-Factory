@@ -39,4 +39,4 @@ The bottom-bar **Setup guide** opens the setup guide page that ships with Skidbl
 
 ## Ask in Skidbladnir
 
-**Ask** shows an offline explanation of the current worker screen and links to its docs. Use **Open the Guide in Sindri** for a follow-up about the selected project.
+**Ask** shows an offline explanation of the current worker screen and links to its docs. **Open the Guide in Sindri** carries that screen into a local help conversation. To ask about a particular run, select its project in Sindri and open **Ask** from that project.

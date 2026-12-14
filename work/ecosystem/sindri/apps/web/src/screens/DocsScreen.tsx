@@ -12,7 +12,7 @@ import {
 } from "@factory/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../store/context.js";
-import { appHref } from "../store/route.js";
+import { appHref, parseHash } from "../store/route.js";
 
 export const DEFAULT_DOC = "how-the-factory-works";
 
@@ -22,6 +22,17 @@ function anchorElement(markdown: string, anchor: string): HTMLElement | null {
   if (byId) return byId;
   const h = headingAnchors(markdown).find((x) => x.anchor === anchor);
   return h ? document.getElementById(glossarySlug(h.text)) : null;
+}
+
+export function docsFocusTarget(hash: string): HTMLElement | null {
+  const { view, docsSection, docsSlug } = parseHash(hash);
+  if (view !== "docs") return null;
+  const page = getPage(docsSlug ?? DEFAULT_DOC);
+  const heading =
+    (docsSection && page ? anchorElement(page.markdown, docsSection) : null) ??
+    document.querySelector<HTMLElement>("main h1");
+  if (heading) heading.tabIndex = -1;
+  return heading;
 }
 
 /**
@@ -46,7 +57,7 @@ export function DocsScreen() {
   }, [page.slug, page.markdown, state.docsSection]);
 
   return (
-    <Page>
+    <Page className="[&_article_:is(h2,h3,h4)]:scroll-mt-[calc(var(--topbar-height)+0.75rem)]">
       <PageHeader
         title={page.title}
         description={page.summary}

@@ -102,7 +102,9 @@ export async function startMimir(env: Env): Promise<StartedMimir> {
       tickMs: config.tickMs,
       artifactRetentionDays: config.artifactRetentionDays,
       maxArtifactBytes: config.maxArtifactBytes,
-      ...(config.webRoot !== null ? { webRoot: config.webRoot } : {}),
+      ...(config.webRoot !== null
+        ? { webRoot: config.webRoot, sindriPort: Number(env["SINDRI_PORT"]) }
+        : {}),
       ...(config.approvalTtlMs !== null ? { approvalTtlMs: config.approvalTtlMs } : {}),
       ...(config.capacityWaitMs !== null ? { capacityWaitMs: config.capacityWaitMs } : {}),
       ...(config.tls

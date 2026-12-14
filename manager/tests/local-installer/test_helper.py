@@ -91,6 +91,18 @@ class LocalInstallerTests(unittest.TestCase):
         self.exercise("uninstalled", "0.3.0", ["core"], None,
                       flags=["--skip-build", "--companion", str(app)])
 
+    def test_supplied_companion_runs_the_update(self):
+        app = self.root / "Built Viking.app"
+        manager = app / "Contents/Resources/viking"
+        manager.parent.mkdir(parents=True)
+        copyfile(self.tools / "mock_manager.py", manager)
+        manager.chmod(0o700)
+        self.exercise(
+            "embedded-manager", "0.3.0", ["core", "companion"], "0.3.0+local.1",
+            flags=["--skip-build", "--companion", str(app)],
+            env_overrides={"EXPECTED_COMPANION": str(app), "VIKING_CLI": ""},
+        )
+
     def test_installations(self):
         full = ["bifrost", "companion", "core", "hulder", "skidbladnir"]
         cases = [

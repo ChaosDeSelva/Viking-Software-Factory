@@ -80,14 +80,16 @@ describe("Layout", () => {
     expect(signOut).toHaveBeenCalled();
   });
 
-  it("Ask explains the current mission list and links to Sindri for project questions", async () => {
+  it("Ask explains the current mission list and opens the matching guide in Sindri", async () => {
     const user = userEvent.setup();
     renderLayout(mockClient(), "/missions");
     await user.click(screen.getByRole("button", { name: "Ask" }));
     const drawer = screen.getByRole("dialog", { name: "Ask the guide" });
     expect(drawer.textContent).toContain("Task board");
     const link = within(drawer).getByRole("link", { name: "Open the Guide in Sindri" });
-    expect(link.getAttribute("href")).toBe("http://127.0.0.1:4310/");
+    expect(link.getAttribute("href")).toBe(
+      "http://127.0.0.1:4310/?guide=mimir.missions#/docs/mimir-screens?section=missions",
+    );
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
   });

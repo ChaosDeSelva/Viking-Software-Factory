@@ -1,3 +1,5 @@
+mod backup;
+use backup::copy_tree;
 use base64::Engine;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -202,8 +204,17 @@ impl Manager {
             .create(true)
             .truncate(false)
             .open(root.join("manager.lock"))?;
-        lock.try_lock_exclusive()
-            .map_err(|_| "Another manager command is running")?;
+        if let Err(error) = lock.try_lock_exclusive() {
+            if error.kind() != std::io::ErrorKind::WouldBlock {
+                return Err(error.into());
+            }
+            return Err(if backup::is_active(&root) {
+                "Another manager command is running: saving rollback backup"
+            } else {
+                "Another manager command is running"
+            }
+            .into());
+        }
         for p in ["releases", "downloads", "data", "logs", "backups"] {
             fs::create_dir_all(root.join(p))?;
         }
@@ -387,13 +398,38 @@ impl Manager {
         if was_running || skid_running {
             self.stop()?;
         }
-        let backup =
-            self.root
-                .join("backups")
-                .join(format!("before-{}-{}", manifest.version, now()));
-        if current.is_some() {
-            copy_tree(&self.root.join("data"), &backup)?;
-        }
+        let backups = self.root.join("backups");
+        let backup = if current.is_some() {
+            let result = {
+                let _activity = backup::mark_active(&self.root);
+                backup::snapshot(&self.root.join("data"), &backups, &manifest.version)
+            };
+            match result {
+                Ok(path) => path,
+                Err(error) => {
+                    let mut message = format!("Data backup failed before activation: {error}. The previous release and data are still in place.");
+                    if let Err(cleanup) = fs::remove_dir_all(&stage) {
+                        message.push_str(&format!(
+                            " Could not remove staging directory {}: {cleanup}.",
+                            stage.display()
+                        ));
+                    }
+                    if was_running {
+                        if let Err(restart) = self.start_impl() {
+                            message.push_str(&format!(" Could not restart the core services: {restart}. Check the logs and retry with viking start."));
+                        }
+                    }
+                    if skid_running {
+                        if let Err(restart) = self.start_skidbladnir() {
+                            message.push_str(&format!(" Could not restart the workers: {restart}. Check the logs and retry with viking start skidbladnir."));
+                        }
+                    }
+                    return Err(message.into());
+                }
+            }
+        } else {
+            backups.join(format!("before-{}-{}", manifest.version, now()))
+        };
         fs::rename(stage, &dest)?;
         // The rollback target this install replaces; a restored transaction puts it back.
         let previous_pointer = match self.root.join("previous.json") {
@@ -1124,19 +1160,4 @@ fn tree_size(path: &Path) -> Result<u64> {
         });
     }
     Ok(total)
-}
-fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst)?;
-    for entry in fs::read_dir(src)? {
-        let e = entry?;
-        let kind = e.file_type()?;
-        if kind.is_symlink() {
-            std::os::unix::fs::symlink(fs::read_link(e.path())?, dst.join(e.file_name()))?;
-        } else if kind.is_dir() {
-            copy_tree(&e.path(), &dst.join(e.file_name()))?;
-        } else if kind.is_file() {
-            fs::copy(e.path(), dst.join(e.file_name()))?;
-        }
-    }
-    Ok(())
 }

@@ -118,6 +118,7 @@ export interface BuildServerOptions {
   maxArtifactBytes?: number;
   /** Built web app directory (`apps/web/dist`); served from the same origin when set. */
   webRoot?: string;
+  sindriPort?: number;
   /** Ticks between periodic runtime reconciles (`MIMIR_RECONCILE_EVERY_TICKS`, default 30). */
   reconcileEveryTicks?: number;
   /** Longest a task waits for a free fleet worker (`MIMIR_CAPACITY_WAIT_MS`, default 30 min). */
@@ -310,7 +311,7 @@ export function buildServer(opts: BuildServerOptions): FastifyInstance {
     blockedMs: opts.attention?.blockedMs ?? DEFAULT_BLOCKED_THRESHOLD_MS,
     stuckMs: opts.attention?.stuckMs ?? DEFAULT_STUCK_THRESHOLD_MS,
   });
-  if (opts.webRoot !== undefined) registerStatic(app, opts.webRoot);
+  if (opts.webRoot !== undefined) registerStatic(app, opts.webRoot, opts.sindriPort);
   return app;
 }
 

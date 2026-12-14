@@ -31,7 +31,6 @@ describe("createFactoryDocs: search", () => {
     const cases: [string, RegExp][] = [
       ["What is an escalation?", /escalation/i],
       ["Why is my task blocked by budget?", /budget/i],
-      ["Where do I find the pairing code?", /pairing code/i],
     ];
     for (const [q, title] of cases) {
       const hits = docs.search(q);
@@ -47,10 +46,57 @@ describe("createFactoryDocs: search", () => {
     expect(docs.search("How do I delete project data?")[0]!.slug).toMatch(/delete/);
   });
 
+  it("finds the companion control for the pairing code", () => {
+    const [section] = docs.search("Where do I find the pairing code?");
+    expect(section?.text).toContain("Copy pairing code");
+  });
+
   it("retrieves the operator's QA checklist from the docs bundled with the Guide", () => {
     const [section] = docs.search("Check what QA tested");
     expect(section?.slug).toBe("operator-guide#check-what-qa-tested");
     expect(section?.text).toContain("commit");
+  });
+
+  it.each([
+    [
+      "How do I get my first local project from a folder to a working branch?",
+      "ticket-to-delivery#start-your-first-local-project",
+      "Execute plan",
+    ],
+    [
+      "Why is my task waiting and should I approve something?",
+      "operator-guide#find-your-next-action",
+      "incoming arrows",
+    ],
+    [
+      "My QA test failed. Where can I see what went wrong and what should I do next?",
+      "troubleshooting#a-qa-test-failed",
+      "Restart run even when Sindri still shows",
+    ],
+    [
+      "Which commit did QA actually test and where are the test results?",
+      "operator-guide#check-what-qa-tested",
+      "sourceTree",
+    ],
+    [
+      "The desktop says the factory isn’t answering. How do I get it running again?",
+      "troubleshooting#the-factory-isnt-answering",
+      "Check health",
+    ],
+    [
+      "Where can I see the local branch without opening a pull request?",
+      "operator-guide#find-the-verified-commit-and-create-a-local-branch",
+      "git branch",
+    ],
+  ])("sends actionable local guidance for %s", (question, slug, action) => {
+    const prompt = buildGuidePrompt({
+      question,
+      context: { app: "sindri" },
+      state: { projects: [] },
+      docs,
+    });
+    expect(prompt.user).toContain(`id="docs:${slug}" kind="docs"`);
+    expect(docs.search(question).find((hit) => hit.slug === slug)?.text).toContain(action);
   });
 
   it("returns nothing for an empty or stop-word query, and unique slugs otherwise", () => {

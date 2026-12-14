@@ -1,5 +1,15 @@
 import screenGuides from "@factory/docs/screen-guides.json";
-import { getTerm, glossary, NAV, screenHref, termHref } from "@factory/docs";
+import {
+  answerOperatorQuestion,
+  APP_NAMES,
+  getTerm,
+  glossary,
+  linkedGuideScreen,
+  NAV,
+  operatorSuggestions,
+  screenHref,
+  termHref,
+} from "@factory/docs";
 import {
   AppShell,
   Button,
@@ -13,6 +23,7 @@ import {
   Link,
   LinkProvider,
   Tooltip,
+  useGuideTranscript,
   useNarrow,
   type ConnectionState,
   type GlobalLink,
@@ -25,6 +36,7 @@ import { switcherApps } from "../config.js";
 import { useApi, useLive, useReportError, useStore } from "../store/context.js";
 import type { View } from "../store/reducer.js";
 import { appHref, routeHash } from "../store/route.js";
+import { docsFocusTarget } from "../screens/DocsScreen.js";
 import { ApprovalUnlock } from "./ApprovalUnlock.js";
 
 /** Top-bar project tabs and bottom-bar global pages, labels and groups from `@factory/docs` NAV. */
@@ -262,7 +274,32 @@ export function Layout(props: { children: ReactNode }) {
   const { state, dispatch } = useStore();
   const api = useApi();
   const report = useReportError();
-  const [askOpen, setAskOpen] = useState(false);
+  const [linkedScreen, setLinkedScreen] = useState(() =>
+    linkedGuideScreen(new URLSearchParams(window.location.search).get("guide")),
+  );
+  const [askOpen, setAskOpen] = useState(Boolean(linkedScreen));
+  const linkedTranscript = useGuideTranscript();
+  const citation = useRef<string | null>(null);
+  const [citedArticle, setCitedArticle] = useState<string | null>(null);
+  const changeAskOpen = useCallback(
+    (open: boolean) => {
+      setAskOpen(open);
+      if (open || !linkedScreen) return;
+      setLinkedScreen(undefined);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("guide");
+      const state = { ...window.history.state };
+      delete state.returnToGuide;
+      window.history.replaceState(state, "", url);
+    },
+    [linkedScreen],
+  );
+  useEffect(() => {
+    if (!linkedScreen) return;
+    const restore = () => setAskOpen(window.history.state?.returnToGuide === true);
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [linkedScreen]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [, setSessionTick] = useState(0);
   const connection = useConnection();
@@ -295,7 +332,10 @@ export function Layout(props: { children: ReactNode }) {
   }, [api, version]);
 
   // A Guide link (or any navigation) closes the Ask drawer so the screen is visible.
-  useEffect(() => setAskOpen(false), [state.view, state.projectId]);
+  useEffect(() => {
+    if (linkedScreen && state.view === "docs") return;
+    changeAskOpen(false);
+  }, [state.view, state.projectId, linkedScreen, changeAskOpen]);
 
   // Keyboard-first: Alt+1..9, Alt+0 switch project tabs; "?" lists the shortcuts. `code` keeps
   // Alt working where it changes the produced character (macOS).
@@ -350,7 +390,13 @@ export function Layout(props: { children: ReactNode }) {
     icon: GLOBAL_ICONS[view],
   }));
   const apps = useMemo(() => switcherApps(projectId), [projectId]);
-  const docsHref = screenHref("sindri", state.view) ?? "/docs/sindri-screens";
+  const detailScreen =
+    state.view === "runs" && state.executionId
+      ? "run-detail"
+      : state.view === "deliveries" && state.deliveryId
+        ? "delivery-detail"
+        : state.view;
+  const docsHref = screenHref("sindri", detailScreen) ?? "/docs/sindri-screens";
   const introductions: Readonly<Record<string, string>> = screenGuides;
   const pageTitle = label(state.view);
 
@@ -395,7 +441,28 @@ export function Layout(props: { children: ReactNode }) {
       }}
       globalLinks={globalLinks}
       docsHref={docsHref}
-      onAsk={() => setAskOpen(true)}
+      extra={
+        linkedScreen && citedArticle === routeHash(state) && !askOpen ? (
+          <Tooltip content="Back to guide answer">
+            <button
+              type="button"
+              aria-label="Back to guide answer"
+              className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-sm text-accent-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+              onClick={() => {
+                citation.current = citedArticle;
+                setAskOpen(true);
+              }}
+            >
+              <Icon name="chevronLeft" size={14} />
+              <span className="max-sm:sr-only">Back to answer</span>
+            </button>
+          </Tooltip>
+        ) : undefined
+      }
+      onAsk={() => {
+        setLinkedScreen(undefined);
+        setAskOpen(true);
+      }}
       onShortcuts={() => setShortcutsOpen(true)}
       onSignOut={() => dispatch({ type: "token/clear" })}
     >
@@ -403,9 +470,73 @@ export function Layout(props: { children: ReactNode }) {
         <NoticeRegion />
       </div>
       {props.children}
-      <Drawer open={askOpen} onOpenChange={setAskOpen} title="Ask the factory">
-        {introductions[docsHref] && <Markdown source={introductions[docsHref]} />}
-        <AskGuide screen={state.view} title="Ask a question" />
+      <Drawer
+        open={askOpen}
+        onOpenChange={changeAskOpen}
+        title="Ask the factory"
+        className="max-sm:[&_[role=log]]:max-h-[40dvh]"
+        focusAfterClose={() => {
+          const hash = citation.current;
+          citation.current = null;
+          return hash ? docsFocusTarget(hash) : null;
+        }}
+      >
+        <LinkProvider
+          render={(link) => {
+            const href = appHref(link.href, linkedScreen ? null : projectId);
+            return (
+              <a
+                {...link}
+                href={href ?? link.href}
+                onClick={(event) => {
+                  link.onClick?.(event);
+                  if (
+                    href &&
+                    !event.defaultPrevented &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    citation.current = href;
+                    if (linkedScreen) {
+                      setCitedArticle(href);
+                      // Back reopens this in-memory transcript. Only the navigation marker enters history.
+                      const source = new URL(window.location.href);
+                      source.searchParams.delete("guide");
+                      window.history.replaceState(
+                        { ...window.history.state, returnToGuide: true },
+                        "",
+                        source,
+                      );
+                      if (source.hash === href) {
+                        event.preventDefault();
+                        window.history.pushState(null, "", href);
+                      }
+                    }
+                    setAskOpen(false);
+                  }
+                }}
+              />
+            );
+          }}
+        >
+          {linkedScreen ? (
+            <GuideChat
+              title={APP_NAMES[linkedScreen.app] + " · " + linkedScreen.title}
+              intro="Ask about this screen or follow a walkthrough from the local operator docs."
+              context={linkedScreen}
+              transcript={linkedTranscript}
+              ask={async (question, screen) => answerOperatorQuestion(question, screen)}
+              suggestions={operatorSuggestions(linkedScreen)}
+            />
+          ) : (
+            <>
+              {introductions[docsHref] && <Markdown source={introductions[docsHref]} />}
+              <AskGuide screen={detailScreen} title="Ask a question" />
+            </>
+          )}
+        </LinkProvider>
       </Drawer>
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </AppShell>

@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createTempRepo, type TempRepo } from "@sindri/testing";
 import { E2E_TOKEN } from "../playwright.config.js";
 
@@ -84,6 +84,114 @@ test("Ask shows the current screen before a question and submits its context", a
     { question, context: expect.objectContaining({ app: "sindri", screen: "projects" }) },
   ]);
 });
+
+test("a guide handoff survives sign-in, answers locally and opens the operator instructions", async ({
+  page,
+}) => {
+  const providerRequests: string[] = [];
+  await page.route("**/v1/guide/ask", (route) => {
+    providerRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto("/?guide=mimir.mission-detail#/docs/mimir-screens?section=mission-detail");
+  await page.getByLabel("API token", { exact: true }).fill(E2E_TOKEN);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Ask the factory" });
+  await expect(drawer.getByRole("heading", { name: "Mimir · Mission detail" })).toBeVisible();
+  await drawer.getByRole("button", { name: "Which commit did QA test?" }).click();
+  await expect(drawer.getByRole("log")).toContainText("commit");
+  const question = drawer.getByLabel("Your question");
+  await question.fill("Where do I see my local branch?");
+  await drawer.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(drawer.getByRole("log")).toContainText("git branch");
+  await drawer
+    .getByRole("link", { name: "Find the verified commit and create a local branch", exact: true })
+    .click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(
+    /#\/docs\/operator-guide\?section=find-the-verified-commit-and-create-a-local-branch$/,
+  );
+  expect(new URL(page.url()).searchParams.has("guide")).toBe(false);
+  await expect(
+    page.getByRole("heading", { name: "Find the verified commit and create a local branch" }),
+  ).toBeVisible();
+  expect(providerRequests).toEqual([]);
+});
+
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 100; i++) {
+    if (await target.evaluate((el) => el.matches(":focus"))) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+for (const width of [320, 1280]) {
+  test(`keyboard guide preserves the failed QA answer on Back at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 800 });
+    const providerRequests: string[] = [];
+    await page.route("**/v1/guide/ask", (route) => {
+      providerRequests.push(route.request().url());
+      return route.abort();
+    });
+    await page.goto("/?guide=mimir.mission-detail#/docs/mimir-screens?section=mission-detail");
+    await page.getByLabel("API token").fill(E2E_TOKEN);
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+
+    const guide = page.getByRole("dialog", { name: "Ask the factory" });
+    const close = guide.getByRole("button", { name: "Close" });
+    const field = guide.getByRole("textbox", { name: "Your question" });
+    await expect(guide).toHaveAttribute("aria-modal", "true");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(field).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+
+    const question =
+      "My QA test failed. Where can I see what went wrong and what should I do next?";
+    await page.keyboard.insertText(question);
+    await page.keyboard.press("Tab");
+    const send = guide.getByRole("button", { name: "Ask", exact: true });
+    await expect(send).toBeFocused();
+    await expect(send).toBeInViewport();
+    await page.keyboard.press("Enter");
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    const log = guide.getByRole("log", { name: "Conversation" });
+    await expect(log).toHaveAttribute("aria-live", "polite");
+    await expect(log).toContainText("Restart run");
+    await page.keyboard.press("Shift+Tab");
+    const article = log.getByRole("link", { name: "A QA test failed" });
+    await expect(article).toBeFocused();
+    await expect(article).toBeInViewport();
+    expect(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+    await page.keyboard.press("Enter");
+    await expect(guide).toHaveCount(0);
+    const heading = page.getByRole("heading", { name: "A QA test failed" });
+    await expect(heading).toBeFocused();
+    expect(await heading.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(
+      await page.getByRole("banner").evaluate((el) => el.getBoundingClientRect().bottom),
+    );
+    const returnToAnswer = page.getByRole("button", { name: "Back to guide answer" });
+    await expect(returnToAnswer).toBeInViewport();
+    await tabTo(page, returnToAnswer);
+    await page.keyboard.press("Enter");
+    await expect(log).toContainText(question);
+    await tabTo(page, article);
+    await page.keyboard.press("Enter");
+    await expect(heading).toBeFocused();
+    await page.goBack();
+    await expect(guide.getByRole("heading", { name: "Mimir · Mission detail" })).toBeVisible();
+    await expect(log).toContainText(question);
+    await expect(article).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(guide).toHaveCount(0);
+    expect(providerRequests).toEqual([]);
+  });
+}
 
 test("create project, bootstrap, intake, draft, answer, approve, plan, execute, deliver", async ({
   page,

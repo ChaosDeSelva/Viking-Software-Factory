@@ -1,7 +1,10 @@
 import type { AppLink } from "@factory/ui";
 
-/** The other factory apps on this machine (fixed local ports). */
-export const SINDRI_URL = "http://127.0.0.1:4310";
+/** Standalone builds can override the default local service origins. */
+export const SINDRI_URL =
+  document.querySelector<HTMLMetaElement>('meta[name="viking-sindri-origin"]')?.content ||
+  import.meta.env["VITE_SINDRI_URL"] ||
+  "http://127.0.0.1:4310";
 export const HEIMDALL_URL = "http://127.0.0.1:4320";
 
 /**

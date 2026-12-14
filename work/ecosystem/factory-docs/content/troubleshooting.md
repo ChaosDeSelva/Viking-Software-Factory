@@ -1,19 +1,32 @@
 # Troubleshooting
 
-Start with the bottom bar: the connection status and the session state explain most surprises. For Sindri and Mimir, `sindri doctor` and `mimir doctor` name most setup problems.
+Start with the factory window’s status message or the connection indicator in the dashboard’s bottom bar.
+
+## The factory isn't answering
+
+If a service is unavailable on the desktop, click the Viking Factory menu bar icon and choose **Show the companion window**. Click **Check health**. Its results identify the services that answer and the local tools that need attention.
+
+| What the desktop shows                                           | What to do                                                                                                                                                        |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The factory is stopped**                                       | Choose **Start factory**. Wait for the companion to show **Running**, then reopen the dashboard.                                                                  |
+| **The factory isn't answering yet** or **Starting or unhealthy** | Click **Check again** in the factory window. If the service still fails, use **Check health**, then **More options** → **Help** → **View logs** in the companion. |
+| **Couldn't read the factory's status** or **Status unavailable** | Choose **Retry** in the factory window. Use **Check health** before deciding whether to start or stop a service.                                                  |
+| Only the worker dashboard is unavailable                         | Skidbladnir runs separately. Choose **Start workers** if stopped or **View worker logs** if it has loaded and still fails to answer.                              |
+
+If the dashboard opens but says **Reconnecting**, follow [Reconnect a dashboard](/docs/troubleshooting#reconnecting). If it asks you to sign in, use [Sign in and unlock](/docs/operator-guide#sign-in-and-unlock).
 
 ## Token rejected
 
 The app says the server rejected the token, or the API answers 401.
 
-- Copy the token again from its source, without spaces: `sindri token show`, `mimir token show`, or the _Heimdall access token_ line printed at start.
+- In **Viking Factory Companion**, choose **Show sign-in codes** and copy the token for the dashboard you opened. For a source-launched factory, use `sindri token show`, `mimir token show`, or the Heimdall token from the launcher terminal.
 - Each app has its own token. A Sindri token does not work in Mimir or Heimdall.
 - Heimdall prints a new token when it starts unless `HEIMDALL_TOKEN` is set. After a restart, use the new one. Heimdall sessions also end after 12 hours, and repeated wrong attempts are slowed down.
 - A 403 instead of 401 means the address is not allowed (wrong host name or port), not a bad token. Open the app at `127.0.0.1` on its usual port.
 
 ## Pairing code refused
 
-- The pairing code changes every time Sindri starts. Use the one from the latest start.
+- The pairing code changes when Sindri restarts. In the companion, use **Show sign-in codes** → **Copy pairing code** for the current one.
 - After five wrong codes Sindri locks approvals until it restarts.
 - In Heimdall a stale pairing is dropped automatically; pair again under {{screen:heimdall.connections}} → _Access_.
 
@@ -23,7 +36,7 @@ The bottom bar says _Reconnecting · data may be delayed_, or a run says _Live u
 
 - The live connection dropped. The app retries by itself (Sindri waits 1, 2, 5, 10 then every 30 seconds) and fills in what it missed. Use **Reconnect** to try at once.
 - What you see is the last known state. Do not decide approvals on it until it says _Live_ again.
-- If it never comes back, the service is probably down. Check the terminal that started the factory. Sindri keeps retrying an unreachable Mimir every 5 seconds and resumes unfinished runs once it answers.
+- If it never comes back, open the companion and [check service health](/docs/troubleshooting#the-factory-isnt-answering). If you launched from source, inspect that terminal’s output. Sindri keeps retrying an unreachable Mimir every 5 seconds and resumes unfinished runs once it answers.
 - In Heimdall, a source marked _Disconnected_ keeps showing its previous snapshot. Check the source's address and token under {{screen:heimdall.connections}} → _Services_ with **Test connection**.
 - Mimir's _Recent events_ and crew _Live events_ only show events since the page opened. Older events are in {{screen:mimir.activity}}.
 
@@ -64,6 +77,14 @@ Claude Code and Codex run on your subscriptions, which have usage limits. When a
 - Otherwise Mimir runs the task again by itself once the limit resets.
 
 Each agent's model is recorded with its session: Heimdall shows it next to the agent, for example `codex (gpt-6.1-sol)`.
+
+## A QA test failed
+
+In Sindri, open {{screen:sindri.runs}}, select the run and choose **Open in Mimir**. In the Mimir mission, open **Tests**. Find the **Failed** command and read its exit code and output. Check each row separately. A passing sibling test can appear beside a failed one.
+
+If the output names a log such as `logs/docs-links.log`, open **Artifacts** in the same mission. Find the failed task’s `brokkr.verification-report`, choose **View** and open the local file listed under **URI** in a text editor. Its `id` is the Brokkr run ID. The complete output is in the Mimir data folder under `brokkr/runs/<run ID>/<log path>`. The desktop installation keeps that folder at `~/Library/Application Support/Viking Factory/data/mimir`.
+
+Copy the failed command and the first error. After correcting the cause, check the **Mimir mission status**. If the mission is **Active** and the escalation offers **Retry**, choose it to retry the task. If the mission is **Failed** or **Cancelled**, open the run or escalation in Heimdall, choose **Restart run** and give the reason. Use Restart run even when Sindri still shows **Needs you**. Completed tasks keep their results. Dependent QA may still be pending because an earlier task failed. If the code delivery already exists and its behavior needs changing, open **Deliveries → Request changes** in Sindri. In **What should change**, give the failing command, error and expected result, then choose **Request changes** to draft a follow-up spec.
 
 ## Restart a run that stopped
 

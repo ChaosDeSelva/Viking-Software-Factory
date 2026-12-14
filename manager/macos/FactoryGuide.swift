@@ -16,6 +16,31 @@ struct FactoryGuideTopic: Equatable {
     }
 }
 
+struct FactoryStatusFailure {
+    let managerBusy: Bool
+    let pageTitle: String
+    let detail: String
+    let companionTitle: String
+
+    init(_ message: String) {
+        let savingBackup = message == "Another manager command is running: saving rollback backup"
+        managerBusy = savingBackup || message == "Another manager command is running"
+        if savingBackup {
+            pageTitle = "Saving a rollback backup"
+            companionTitle = pageTitle
+            detail = "Viking is copying your factory data before it switches releases. Running services pause during the backup. This screen checks again every 30 seconds."
+        } else if managerBusy {
+            pageTitle = "Factory manager is busy"
+            companionTitle = pageTitle
+            detail = "Wait for the active manager operation to finish. The companion retries automatically every 30 seconds."
+        } else {
+            pageTitle = "Couldn't read the factory's status"
+            companionTitle = "Status unavailable · run Check health"
+            detail = message + "\n\nThis is retried every 30 seconds."
+        }
+    }
+}
+
 enum FactoryGuide {
     typealias Topic = FactoryGuideTopic
 
@@ -70,31 +95,94 @@ enum FactoryGuide {
     struct Match {
         let app: String
         let topic: Topic
+        var phrases: [String] = []
+        var signals: [[String]] = []
     }
 
-    /// Rank a small local catalogue without collecting questions or consulting a provider.
-    static func find(_ query: String, on tab: FactoryTab) -> [Match] {
-        let terms = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        guard !terms.isEmpty else { return [] }
-        let sections: [(FactoryTab, [Topic])] = [
-            (.heimdall, Array(heimdall.values)), (.sindri, Array(sindri.values)),
-            (.mimir, Array(mimir.values)), (.skidbladnir, Array(skid.values)), (.docs, [docs, access, overview]),
-        ]
-        let candidates = sections.flatMap { app, topics in
-            topics.map { (app, $0) }
+    private static let firstProject = Match(app: "Sindri", topic: Topic(
+        "Register your first project", "A project connects the factory to a Git checkout on this Mac.", "How do I start my first project?",
+        "1. Open Sindri → Projects. Under Create project, enter a Name and the full Repository path to your local checkout.\n\n2. Choose Create project. The new project is selected. Choose Bootstrap beside its name to index its docs.\n\n3. Open Inbox to add your first request. If you need custom test commands, set them in Project settings → Execution profile before planning.",
+        "ticket-to-delivery#start-your-first-local-project"), phrases: ["add a repository", "set up a new local project", "connect my repo", "getting started", "new to the factory", "register a local checkout", "add my project folder"], signals: [["repository project checkout folder", "add register connect first new import start existing"]])
+    private static let firstRun = Match(app: "Sindri", topic: Topic(
+        "Run your first request", "Your request becomes a specification, then a plan. Executing the approved plan starts the coding run.", "How do I get the factory to start coding?",
+        "1. In Sindri → Inbox, enter a Title and Description, then choose Add to inbox. Open it and choose Draft spec from this.\n\n2. In Director, choose Draft spec. Answer blocking questions, then open Specs and choose Submit for review and Approve.\n\n3. In Plans, choose Propose plan. Review the tasks and checks, then Submit for review, Approve plan and Execute plan. Open Runs to follow progress.",
+        "ticket-to-delivery"), phrases: ["start my first run", "create a new request", "start coding a ticket", "what happens after bootstrap", "turn an idea into a plan"], signals: [["ticket request idea code", "plan start run submit new first"]])
+    private static let waiting = Match(app: "Sindri", topic: Topic(
+        "Find a waiting approval", "A running plan can pause for a permission decision, a failed check or a dependency.", "Why is my run stuck waiting for approval?",
+        "1. Choose the project in Sindri and open Needs you → Approvals awaiting you. Read the action and task, then choose Approve or Reject.\n\n2. If Sindri asks you to pair, open the companion and choose Show sign-in codes, then Copy pairing code. Enter the code in Sindri.\n\n3. If there is no approval, open Runs and select the run. Check its task’s dependencies in Mimir and read any Escalations or Gate failures in Needs you.",
+        "operator-guide#find-your-next-action"), phrases: ["run blocked on a decision", "run paused for approval", "factory waiting on me", "unblock my run", "why is nothing happening", "pending approval", "which approval is blocking my job", "why has my task stopped", "unblock a stuck plan"], signals: [["wait pending stuck block pause", "approval decision confirm permission run task"], ["approval decision permission", "accept resolve unblock"]])
+    private static let checkedCommit = Match(app: "Mimir", topic: Topic(
+        "Check the commit QA tested", "A verification receipt identifies the change and the exact file tree the checks ran against.", "Which commit did QA actually test?",
+        "1. Open Sindri → Deliveries, select the delivery and open Report. Compare Requirements, Tests and Review findings. In Tests, find the required command, the QA task and its Passed or Failed status.\n\n2. For inherited work, open .mimir/inputs/<dependency>/mimir-verification.json in the QA worktree. Read resultCommit (the producing commit) and sourceTree (the checked files).\n\n3. In that worktree, compare git rev-parse HEAD^{tree} with sourceTree. A matching tree ties the receipt to those files. A missing check or a different tree needs investigation.",
+        "operator-guide#check-what-qa-tested"), phrases: ["which revision was tested", "verify QA checked the right commit", "did the tests pass", "check test results for this commit", "what did QA actually verify", "which SHA was checked", "which commit was the test suite run against"], signals: [["qa test verifier verification", "commit revision sha tree result version pass"]])
+    private static let failedQA = Match(app: "Mimir", topic: Topic(
+        "A QA test failed", "An individual check's result shows which command failed and what it reported.", "My QA test failed. How do I find what went wrong and fix it?",
+        "1. In Sindri → Runs, select the run and choose Open in Mimir. In the mission’s Tests, find the Failed row. Read its command, exit code and reported output or log. Check which other tests passed.\n\n2. After correcting the cause, check the mission status in Mimir. If the mission is still active and Sindri offers Retry, choose Retry. If Mimir shows Failed or Cancelled, open the run in Heimdall, choose Restart run and enter the reason, even if Sindri still shows Needs you.\n\n3. If a verified code delivery needs another change, open Sindri → Deliveries → Request changes. Describe the failing command and expected result in What should change, then submit to draft a follow-up specification. A failed mission may have no delivery.",
+        "troubleshooting#a-qa-test-failed"), phrases: ["why did QA fail", "my tests failed", "debug a failing check", "what went wrong with verification", "fix the broken test"], signals: [["qa test verifier verification check", "fail failure error broken wrong"]])
+    private static let localBranch = Match(app: "Sindri", topic: Topic(
+        "Find or create a local branch", "A task runs in a separate Git worktree. Sindri’s code delivery gives you the verified commit and a patch for your project folder.", "Where can I see my local branch?",
+        "1. For a running task, open its agent in Mimir. Worktree shows its folder and branch when available.\n\n2. For a finished change, open Sindri → Deliveries. Select the delivery, choose Export local result, then open Local export and complete any Approve local export requests. Local result shows Project folder and Verified result.\n\n3. In that folder, use git branch --contains <commit> with the verified commit. If Git knows it, git branch <new-name> <commit> creates a local branch. If it is unavailable there, use the delivery’s patch instructions on a new local branch.",
+        "operator-guide#find-the-verified-commit-and-create-a-local-branch"), phrases: ["where is the local git branch", "find my local changes", "find the checkout", "where did my code go", "export the result locally", "get the local branch name", "which branch holds my changes", "is my branch in the repo", "where are the changed files"], signals: [["branch", "change delivery git commit repository checkout worktree code result"], ["export", "change patch delivery"], ["git checkout repository", "delivery", "change code patch"]])
+    private static let services = Match(app: "Companion", topic: Topic(
+        "Get the factory running", "The companion manages the local services that the factory pages use.", "What do I do when the factory is stopped or unavailable?",
+        "1. If the dashboard says The factory is stopped, choose Start factory. If it is not installed, choose Show companion and install the bundle.\n\n2. While it starts, choose Check again. If the dashboard still does not answer, open the companion and choose Check health. Its report shows which service needs attention.",
+        "troubleshooting#the-factory-isnt-answering"), phrases: ["factory offline", "dashboard not loading", "start the factory", "services are down", "factory is not answering", "dashboard is blank"], signals: [["factory service dashboard companion", "offline unavailable down stop unresponsive unhealthy"], ["factory service dashboard companion", "start run load", "cannot fail"]])
+    private static let pairing = Match(app: "Companion", topic: Topic(
+        "Sign in and unlock controls", "Each dashboard has its own access token. Approving a plan in Sindri also needs a pairing code.", "Where is my pairing code?",
+        "1. Open Viking Factory Companion and choose Show sign-in codes. Use Copy Sindri token to sign in to Sindri, or Copy Heimdall token for Heimdall.\n\n2. For a Sindri approval, choose Copy pairing code and enter it in the approval prompt.\n\n3. For Heimdall actions, go to Connections → Access. Choose Copy operator code in the companion and use Unlock controls in Heimdall.",
+        "operator-guide#sign-in-and-unlock"), phrases: ["why is my dashboard read only", "cannot approve plan", "log in", "where to get access token", "unlock operator controls"], signals: [["token pairing operator", "code access unlock copy"], ["approval", "cannot", "plan specification"], ["read", "only", "unlock access controls dashboard"]])
+
+    static func suggestions(for topic: Topic, isPlaceholder: Bool) -> [Match] {
+        if isPlaceholder { return [services, firstProject] }
+        if topic == docs || topic == overview || topic == heimdall[""] || topic == sindri["overview"] || topic == sindri["projects"] {
+            return [firstProject, firstRun]
         }
-        let results = candidates.compactMap { (app, topic) -> (Int, Match)? in
-            let title = (app.title + " " + topic.title).lowercased()
-            let question = topic.question.lowercased()
-            let text = (topic.overview + " " + topic.answer).lowercased()
-            var score = app == tab ? 1 : 0
-            for term in terms {
-                if title.contains(term) { score += 5 }
-                else if question.contains(term) { score += 3 }
-                else if text.contains(term) { score += 1 }
-                else { return nil }
-            }
-            return (score, Match(app: app.title, topic: topic))
+        return []
+    }
+
+    private static let filler: Set<String> = ["a", "an", "the", "my", "our", "i", "we", "me", "us", "how", "why", "where", "what", "which", "can", "could", "do", "does", "did", "am", "is", "are", "was", "were", "be", "been", "it", "this", "that", "for", "from", "in", "on", "of", "to", "at", "as", "with", "and", "you", "please", "give", "show", "exact", "exactly", "currently", "actually", "see", "would", "should", "help", "if", "when", "has", "have", "tell", "about", "there", "get", "really", "whether", "says", "say", "go", "look", "looking", "want", "like", "need", "any", "way", "s", "m", "re", "ve", "ll", "must", "make", "into"]
+    private static let forms = ["repo": "repository", "repos": "repository", "repositories": "repository", "projects": "project", "branches": "branch", "commits": "commit", "runs": "run", "running": "run", "tested": "test", "testing": "test", "tests": "test", "checked": "check", "checks": "check", "verified": "verify", "verifying": "verify", "approvals": "approval", "waiting": "wait", "paused": "pause", "blocked": "block", "starting": "start", "started": "start", "setup": "set", "locally": "local", "codes": "code", "results": "result", "workers": "worker", "services": "service", "approve": "approval", "approving": "approval", "approved": "approval", "pending": "wait", "stopped": "stop", "failed": "fail", "failing": "fail", "finished": "finish", "completed": "finish", "changes": "change", "mac": "local", "macbook": "local", "laptop": "local", "already": "existing", "adding": "add", "registering": "register", "point": "connect", "attach": "connect", "issues": "ticket", "issue": "ticket", "requests": "request", "jobs": "run", "job": "run", "tasks": "task", "coding": "code", "begin": "start", "created": "create", "revisions": "revision", "permissions": "permission", "agents": "agent", "registers": "register", "registered": "register", "added": "add", "connects": "connect", "connected": "connect", "cloned": "checkout", "blocking": "block", "blocks": "block", "decisions": "decision", "delivered": "delivery", "delivering": "delivery", "deliveries": "delivery", "passed": "pass", "passes": "pass", "responding": "respond", "screen": "page", "screens": "page"]
+    private static func words(_ text: String) -> Set<String> {
+        let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "can't", with: "cannot").replacingOccurrences(of: "won't", with: "cannot").replacingOccurrences(of: "isn't", with: "is not")
+        return Set(normalized.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { !filler.contains($0) }.map { forms[$0] ?? $0 })
+    }
+
+    private struct Entry {
+        let match: Match
+        let title, question, description, terms: Set<String>
+        let phrases: [Set<String>]
+        let signals: [[Set<String>]]
+        init(_ match: Match) {
+            self.match = match
+            title = words(match.app + " " + match.topic.title)
+            question = words(match.topic.question)
+            description = words(match.topic.overview + " " + match.topic.answer)
+            phrases = match.phrases.map(words)
+            signals = match.signals.map { $0.map(words) }
+            terms = (phrases + signals.flatMap { $0 }).reduce(title.union(question).union(description)) { $0.union($1) }
+        }
+    }
+    private static let index: [Entry] = {
+        let sections: [(FactoryTab, [Topic])] = [(.heimdall, Array(heimdall.values)), (.sindri, Array(sindri.values)), (.mimir, Array(mimir.values)), (.skidbladnir, Array(skid.values)), (.docs, [docs, access, overview])]
+        let pages = sections.flatMap { tab, topics in topics.map { Match(app: tab.title, topic: $0) } }
+        return (pages + [firstProject, firstRun, waiting, checkedCommit, failedQA, localBranch, services, pairing]).map(Entry.init)
+    }()
+    static func find(_ query: String, on tab: FactoryTab) -> [Match] {
+        let requested = words(query)
+        guard !requested.isEmpty else { return [] }
+        let results = index.compactMap { entry -> (Int, Match)? in
+            let matched = requested.intersection(entry.terms)
+            let missing = requested.count - matched.count
+            // Each task needs independent cues, such as both a repository and a registration action.
+            let taskIntent = entry.signals.contains { groups in groups.allSatisfy { !$0.isDisjoint(with: requested) } }
+            if missing > 0 && (!taskIntent || matched.count < max(2, missing)) { return nil }
+            var score = 7 * requested.intersection(entry.title).count + 4 * requested.intersection(entry.question).count
+            score += requested.intersection(entry.description).count
+            if taskIntent { score += 18 }
+            score -= 3 * missing
+            if requested == entry.question || entry.phrases.contains(requested) { score += 20 }
+            if entry.match.app == tab.title { score += 1 }
+            return (score, entry.match)
         }
         return results.sorted { a, b in
             if a.0 != b.0 { return a.0 > b.0 }

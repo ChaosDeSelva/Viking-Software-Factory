@@ -98,6 +98,7 @@ private final class GuideButton: NSButton {
     }
     required init?(coder: NSCoder) { fatalError("not used") }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
+    override var acceptsFirstResponder: Bool { isEnabled }
     override var isEnabled: Bool {
         didSet { alphaValue = isEnabled ? 1 : 0.55 }
     }
@@ -129,9 +130,13 @@ private final class GuideButton: NSButton {
 final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
     var onClose: () -> Void = {}
     var onDocument: (String) -> Void = { _ in }
+    var onReturnToPage: (FactoryTab) -> Void = { _ in }
     private let content = NSStackView()
     private let scroll = NSScrollView()
     private let search = NSSearchField()
+    private let closeButton = NSButton()
+    private var actions: [NSButton] = []
+    private var keyMonitor: Any?
     private var questionButton: GuideButton?
     private var answer: NSTextField?
     private var topic: FactoryGuideTopic?
@@ -140,6 +145,8 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
     private var reading: FactoryGuide.Match?
     private var expanded = false
     private var docsAvailable = true
+    private var isPlaceholder = false
+    private var beforeDocument: (tab: FactoryTab, query: String, match: FactoryGuide.Match?, expanded: Bool)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -148,7 +155,9 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
         if book.image == nil { book.image = NSImage(systemSymbolName: "book", accessibilityDescription: nil) }
         emblem.addSubview(book)
         let heading = guideLabel("Page Guide", size: 17, weight: .semibold)
-        let closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Page Guide")!, target: self, action: #selector(close))
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Page Guide")
+        closeButton.target = self
+        closeButton.action = #selector(close)
         closeButton.isBordered = false
         closeButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
         closeButton.contentTintColor = GuideColor.muted
@@ -194,8 +203,9 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
         GuideColor.line.setFill()
         NSRect(x: bounds.minX, y: bounds.minY, width: 1, height: bounds.height).fill()
     }
-    func setPage(_ new: FactoryGuideTopic, tab: FactoryTab, docsAvailable: Bool) {
-        guard topic != new || self.tab != tab || self.docsAvailable != docsAvailable else { return }
+    func setPage(_ new: FactoryGuideTopic, tab: FactoryTab, docsAvailable: Bool, isPlaceholder: Bool = false) {
+        guard topic != new || self.tab != tab || self.docsAvailable != docsAvailable || self.isPlaceholder != isPlaceholder else { return }
+        if self.tab == .docs && tab != .docs { beforeDocument = nil }
         if topic != new || self.tab != tab {
             search.stringValue = ""
             expanded = false
@@ -204,9 +214,49 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
         topic = new
         self.tab = tab
         self.docsAvailable = docsAvailable
+        self.isPlaceholder = isPlaceholder
         render()
     }
     func focus() { window?.makeFirstResponder(search) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
+        guard window != nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleGuideKey(event) == true ? nil : event
+        }
+    }
+    // A search field's editor is owned by the window. Only handle events for the guide's own editor or buttons.
+    func handleGuideKey(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window, let responder = window.firstResponder,
+              event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+        let inSearch = responder === search || responder === search.currentEditor()
+        let buttons = actions.filter(\.isEnabled)
+        let current = buttons.firstIndex { $0 === responder }
+        guard inSearch || current != nil || responder === closeButton else { return false }
+        if inSearch, let editor = search.currentEditor() as? NSTextView, editor.hasMarkedText() { return false }
+        let character = event.charactersIgnoringModifiers
+        switch character {
+        case "\u{1B}":
+            close()
+        case "\r", "\u{3}", " ":
+            if let button = responder as? NSButton { button.performClick(nil) }
+            else if character != " ", !search.stringValue.isEmpty, reading == nil,
+                    let first = buttons.first(where: { $0.action == #selector(selectResult(_:)) }) { first.performClick(nil) }
+            else { return false }
+        case "\t", "\u{19}", "\u{F700}", "\u{F701}":
+            let backward = character == "\u{F700}" || character == "\u{19}" || (character == "\t" && event.modifierFlags.contains(.shift))
+            let controls: [NSView] = [search] + buttons + [closeButton]
+            let index = inSearch ? 0 : current.map { $0 + 1 } ?? (controls.count - 1)
+            let next = index + (backward ? -1 : 1)
+            guard controls.indices.contains(next) else { return false }
+            let target = controls[next]
+            window.makeFirstResponder(target)
+            target.scrollToVisible(target.bounds)
+        default: return false
+        }
+        return true
+    }
     @objc private func close() { onClose() }
     func controlTextDidChange(_ obj: Notification) {
         reading = nil
@@ -214,21 +264,26 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
     }
 
     private func add(_ view: NSView, gap: CGFloat = 0) {
+        if let button = view as? NSButton { actions.append(button) }
         if let last = content.arrangedSubviews.last { content.setCustomSpacing(gap, after: last) }
         content.addArrangedSubview(view)
         view.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
     }
     private func render() {
+        actions.removeAll(keepingCapacity: true)
         for view in content.arrangedSubviews { content.removeArrangedSubview(view); view.removeFromSuperview() }
         questionButton = nil
         answer = nil
         scroll.contentView.scroll(to: .zero)
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tab == .docs && beforeDocument != nil {
+            add(GuideButton("Back to previous answer", symbolName: "arrow.uturn.backward", prefix: true, color: GuideColor.link, inset: 2, target: self, action: #selector(returnFromDocument)))
+        }
         if !query.isEmpty && reading == nil {
             matches = FactoryGuide.find(query, on: tab)
             if matches.isEmpty {
                 add(guideLabel("No matching topics", size: 18, weight: .semibold))
-                add(guideLabel("Try a screen name or a term such as “approval”, “worker” or “QA”.", size: 14, color: GuideColor.muted, lineSpacing: 2), gap: 8)
+                add(guideLabel("Try the task in a few words, such as “first project”, “waiting for approval” or “QA commit”.", size: 14, color: GuideColor.muted, lineSpacing: 2), gap: 8)
             } else {
                 add(guideLabel("Search results", size: 18, weight: .semibold))
                 for (index, match) in matches.enumerated() {
@@ -244,7 +299,10 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
             return
         }
         guard let item = reading?.topic ?? topic else { return }
-        if reading != nil { add(GuideButton("Back to search results", symbolName: "arrow.left", prefix: true, color: GuideColor.link, inset: 2, target: self, action: #selector(backToResults))) }
+        if reading != nil {
+            let back = query.isEmpty ? "Back to this page" : "Back to search results"
+            add(GuideButton(back, symbolName: "arrow.left", prefix: true, color: GuideColor.link, inset: 2, target: self, action: #selector(backToResults)))
+        }
         add(guideLabel(reading?.app ?? tab.title, size: 12, weight: .semibold, color: GuideColor.forest), gap: 16)
         add(guideLabel(item.title, size: 26, weight: .bold), gap: 4)
         let overview = guideLabel(item.overview, size: 14, color: GuideColor.muted, lineSpacing: 2)
@@ -252,6 +310,7 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
         add(overview, gap: 9)
         let card = GuideSurface(GuideColor.card, radius: 8, outlined: true)
         let question = GuideButton(item.question, symbolName: "chevron.down", color: GuideColor.ink, inset: 13, target: self, action: #selector(toggleAnswer))
+        actions.append(question)
         question.setExpanded(expanded)
         let response = guideLabel(item.answer, size: 13, lineSpacing: 2)
         response.isSelectable = true
@@ -275,6 +334,15 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
         guide.isEnabled = docsAvailable
         guide.toolTip = docsAvailable ? "Open the related section in the local Docs tab." : "Available when the local Docs service is ready."
         add(guide, gap: 9)
+        if reading == nil {
+            matches = FactoryGuide.suggestions(for: item, isPlaceholder: isPlaceholder)
+            if !matches.isEmpty { add(guideLabel("Getting started", size: 13, weight: .semibold), gap: 20) }
+            for (index, match) in matches.enumerated() {
+                let shortcut = GuideButton(match.topic.title, symbolName: "chevron.right", color: GuideColor.ink, inset: 4, target: self, action: #selector(selectResult(_:)))
+                shortcut.tag = index
+                add(shortcut)
+            }
+        }
     }
     @objc private func selectResult(_ sender: NSButton) {
         guard matches.indices.contains(sender.tag) else { return }
@@ -295,6 +363,25 @@ final class FactoryGuidePanel: NSView, NSSearchFieldDelegate {
         answer?.isHidden = !expanded
     }
     @objc private func openDocument() {
-        if let item = reading?.topic ?? topic { onDocument(item.document) }
+        guard docsAvailable, let item = reading?.topic ?? topic else { return }
+        beforeDocument = (tab, search.stringValue, reading, expanded)
+        if tab == .docs {
+            search.stringValue = ""
+            reading = nil
+            expanded = false
+            render()
+        }
+        onDocument(item.document)
+        if let back = actions.first(where: { $0.action == #selector(returnFromDocument) }) { window?.makeFirstResponder(back) }
+    }
+    @objc private func returnFromDocument() {
+        guard let previous = beforeDocument else { return }
+        beforeDocument = nil
+        onReturnToPage(previous.tab)
+        search.stringValue = previous.query
+        reading = previous.match
+        expanded = previous.expanded
+        render()
+        window?.makeFirstResponder(questionButton)
     }
 }

@@ -102,6 +102,7 @@ describe("GuideChat", () => {
     );
     await user.click(screen.getByRole("button", { name: "Why is a run waiting?" }));
     expect(ask).toHaveBeenCalledWith("Why is a run waiting?", context);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Your question" }));
     expect(screen.getByRole("status").textContent).toMatch("looking this up");
     resolve({ answer: "It **passed** checks.", links: [{ label: "Open run", href: "/runs/1" }] });
     expect(await screen.findByText("passed")).toBeTruthy();

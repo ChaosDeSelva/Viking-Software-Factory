@@ -38,3 +38,5 @@ export {
   parseDocHref,
   slugify,
 } from "./markdown.js";
+export { linkedGuideScreen, sindriGuidePath } from "./guide-link.js";
+export { answerOperatorQuestion, operatorSuggestions } from "./operator-help.js";

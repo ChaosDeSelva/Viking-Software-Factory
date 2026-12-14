@@ -1,6 +1,11 @@
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::{symlink, PermissionsExt},
+    path::Path,
+};
 use viking_manager::*;
 use zip::{write::SimpleFileOptions as FileOptions, ZipWriter};
 fn bundle(base: &Path, version: &str) -> std::path::PathBuf {
@@ -56,15 +61,43 @@ fn install_update_rollback_preserve_data() {
     let t = tempfile::tempdir().unwrap();
     let m = manager(t.path());
     m.install(&bundle(t.path(), "0.2.0"), &[]).unwrap();
-    fs::write(m.root.join("data/project.txt"), "old").unwrap();
+    let data = m.root.join("data");
+    fs::create_dir(data.join("empty")).unwrap();
+    let project = data.join("project.txt");
+    fs::write(&project, "old").unwrap();
+    fs::set_permissions(&project, fs::Permissions::from_mode(0o640)).unwrap();
+    symlink("project.txt", data.join("project-link")).unwrap();
+    symlink("missing", data.join("dangling")).unwrap();
+    assert!(std::process::Command::new("mkfifo")
+        .arg(data.join("events.fifo"))
+        .status()
+        .unwrap()
+        .success());
+
     m.install(&bundle(t.path(), "0.3.0"), &[]).unwrap();
-    fs::write(m.root.join("data/project.txt"), "new").unwrap();
+    let previous: serde_json::Value = read_json(&m.root.join("previous.json")).unwrap();
+    let backup = Path::new(previous["backup"].as_str().unwrap());
+    fs::write(&project, "new").unwrap();
+    assert_eq!(fs::read(backup.join("project.txt")).unwrap(), b"old");
     m.rollback().unwrap();
     assert_eq!(m.current().unwrap().unwrap().version, "0.2.0");
-    assert_eq!(
-        fs::read_to_string(m.root.join("data/project.txt")).unwrap(),
-        "old"
-    );
+    assert_eq!(fs::read(&project).unwrap(), b"old");
+    for directory in [backup, data.as_path()] {
+        assert!(directory.join("empty").is_dir());
+        let metadata = fs::metadata(directory.join("project.txt")).unwrap();
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
+        assert_eq!(
+            fs::read_link(directory.join("project-link")).unwrap(),
+            Path::new("project.txt")
+        );
+        assert_eq!(
+            fs::read_link(directory.join("dangling")).unwrap(),
+            Path::new("missing")
+        );
+        assert!(!directory.join("events.fifo").exists());
+    }
+    fs::write(&project, "changed after rollback").unwrap();
+    assert_eq!(fs::read(backup.join("project.txt")).unwrap(), b"old");
     assert_eq!(fs::read_dir(m.root.join("backups")).unwrap().count(), 2);
     m.uninstall().unwrap();
     assert!(m.root.join("data/project.txt").exists());

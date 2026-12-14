@@ -4,7 +4,7 @@ Mimir runs the work: missions, tasks, crews and agents. Sindri creates most miss
 
 The session item in the bottom bar always says _Operator unlocked_: Mimir's token allows every action, including raising budgets and stopping agents.
 
-Open **Ask** on a mission, crew or agent screen for an offline explanation and a link to that screen’s guide. Follow the link to Sindri if you want to ask about the selected project.
+Open **Ask** on a mission, crew or agent screen for an offline explanation. **Open the Guide in Sindri** carries this screen’s guide across so you can ask about using it. To ask about a particular run, select its project in Sindri and open **Ask** from that project.
 
 ## {{label:mimir.sign-in}}
 

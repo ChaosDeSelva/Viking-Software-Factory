@@ -1,4 +1,5 @@
 import React from 'react';
+import { sindriGuidePath } from '@factory/docs';
 import screenGuides from '@factory/docs/screen-guides.json';
 import { Drawer, Link, Markdown, Stack } from '@factory/ui';
 
@@ -16,20 +17,20 @@ function bindInitialEscape(link) {
   return () => close.removeEventListener('keydown', onKey);
 }
 
-export function AskDrawer({ open, onOpenChange, guideHref, docsHref, sindriHref }) {
+export function AskDrawer({ open, onOpenChange, screenId, guideHref, docsHref, sindriHref }) {
   return (
     <Drawer
       open={open}
       onOpenChange={onOpenChange}
       title="Ask the Guide"
-      description="Read about this page or ask Sindri about your project."
+      description="Read about this screen or ask the local guide how to use the factory."
     >
       <Stack gap={6}>
         {screenGuides[guideHref] && <Markdown source={screenGuides[guideHref]} />}
         <Stack gap={3}>
           <a
             ref={bindInitialEscape}
-            href={sindriHref}
+            href={new URL(sindriGuidePath('skidbladnir', screenId), sindriHref).href}
             target="_blank"
             rel="noreferrer noopener"
             className="inline-flex h-control-md items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-on-accent hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"

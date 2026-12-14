@@ -32,6 +32,10 @@ case "$1" in
    fi
   fi ;;
  bootout)
+  if [ -f "$s/make-backups-unavailable" ]; then
+   rm "$s/make-backups-unavailable"
+   mv "$VIKING_HOME/backups" "$VIKING_HOME/saved-backups" && touch "$VIKING_HOME/backups" || exit 1
+  fi
   label="${2##*/}"; [ -f "$s/$label.pid" ] && kill "$(cat "$s/$label.pid")"
   rm -f "$s/$label.loaded" "$s/$label.pid" ;;
 esac

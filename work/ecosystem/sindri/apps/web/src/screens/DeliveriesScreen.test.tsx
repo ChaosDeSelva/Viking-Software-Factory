@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { createTempRepo } from "@sindri/testing";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -298,6 +300,56 @@ describe("DeliveriesScreen", () => {
     apply: "git apply result.patch",
     undo: "git apply -R result.patch",
   };
+
+  it("copies a local branch command for the verified commit and keeps the current checkout", async ({
+    onTestFinished,
+  }) => {
+    const repo = createTempRepo({}, { git: true });
+    onTestFinished(repo.cleanup);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: repo.path, encoding: "utf8" }).trim();
+    const commit = (message: string) =>
+      git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@localhost",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        message,
+      );
+    commit("Verified fixture");
+    const target = git("rev-parse", "HEAD");
+    commit("Current checkout");
+    const initial = git("rev-parse", "HEAD");
+    const copy = vi.fn<Clipboard["writeText"]>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: copy },
+      configurable: true,
+    });
+    const api = mockApi({
+      listDeliveries: [summary],
+      getDelivery: delivery(),
+      localDelivery: { ...local, resultCommit: target, repoPath: repo.path },
+    });
+    renderWithStore(ui, api, { deliveryId: "e1" });
+    await openTab(/Local export/);
+    const toggle = await screen.findByText("Inspect on a local branch");
+    const disclosure = toggle.closest("details")!;
+    expect(disclosure.open).toBe(false);
+    await userEvent.click(toggle);
+    await userEvent.click(within(disclosure).getByRole("button", { name: "Copy code" }));
+    const branch = "factory/result-" + target.slice(0, 12);
+    const args = copy.mock.calls[0]![0].split(" ");
+    expect(args).toEqual(["git", "branch", branch, target]);
+    git(...args.slice(1));
+    expect(git("rev-parse", branch)).toBe(target);
+    expect(git("branch", "--show-current")).toBe("main");
+    expect(git("rev-parse", "HEAD")).toBe(initial);
+  });
 
   it("shows the exact patch as plain text, with copy and download", async () => {
     const writeText = vi.fn(() => Promise.resolve());

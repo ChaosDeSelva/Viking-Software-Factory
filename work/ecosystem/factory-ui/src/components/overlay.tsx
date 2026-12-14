@@ -195,7 +195,11 @@ interface SurfaceProps {
 }
 
 /** Escape/outside-click blocking while busy, and focus back to whatever opened the surface. */
-function useSurface(open: boolean, busy: boolean | undefined) {
+function useSurface(
+  open: boolean,
+  busy: boolean | undefined,
+  focusAfterClose?: () => HTMLElement | null,
+) {
   const opener = useRef<HTMLElement | null>(null);
   if (open && !opener.current && typeof document !== "undefined")
     opener.current = document.activeElement as HTMLElement | null;
@@ -207,7 +211,7 @@ function useSurface(open: boolean, busy: boolean | undefined) {
     onPointerDownOutside: block,
     onInteractOutside: block,
     onCloseAutoFocus: (e: Event) => {
-      const el = opener.current;
+      const el = focusAfterClose?.() ?? opener.current;
       opener.current = null;
       if (el?.isConnected) {
         e.preventDefault();
@@ -276,6 +280,7 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fui-anim-fade fixed inset-0 z-[var(--z-overlay)] bg-overlay" />
         <DialogPrimitive.Content
+          aria-modal="true"
           {...(role ? { role } : {})}
           {...(description ? {} : { "aria-describedby": undefined })}
           {...guards}
@@ -355,8 +360,13 @@ export function Drawer({
   busy,
   side = "right",
   className,
-}: SurfaceProps & { side?: "right" | "bottom" }) {
-  const guards = useSurface(open, busy);
+  focusAfterClose,
+}: SurfaceProps & {
+  side?: "right" | "bottom";
+  /** A navigated destination takes focus in place of the drawer’s opener. */
+  focusAfterClose?: () => HTMLElement | null;
+}) {
+  const guards = useSurface(open, busy, focusAfterClose);
   return (
     <DialogPrimitive.Root
       open={open}
@@ -365,6 +375,7 @@ export function Drawer({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fui-anim-fade fixed inset-0 z-[var(--z-overlay)] bg-overlay" />
         <DialogPrimitive.Content
+          aria-modal="true"
           {...(description ? {} : { "aria-describedby": undefined })}
           {...guards}
           className={cn(

@@ -565,6 +565,90 @@ fn a_running_factory_is_restarted_on_the_new_release() {
 }
 
 #[test]
+fn backup_failure_preserves_release_data_and_service_state() {
+    for (core, workers, fail_restart) in [
+        (true, true, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, true),
+    ] {
+        let stub = Stub::new();
+        let t = tempfile::tempdir().unwrap();
+        let (home, ports) = managed(&stub, t.path());
+        let skid = || vec![("apps/api/server.mjs", &b"// fixture"[..], 0o644)];
+        let first = bundle_with(t.path(), "0.2.0", &[("skidbladnir", skid())]);
+        ok(
+            &stub,
+            &home,
+            &["install", first.to_str().unwrap(), "skidbladnir"],
+        );
+        let current = fs::read(home.join("current.json")).unwrap();
+        fs::write(home.join("data/project.txt"), b"original").unwrap();
+        fs::write(home.join("backups/preserved"), b"older backup").unwrap();
+        if core {
+            listen_core(&stub, ports);
+            ok(&stub, &home, &["start"]);
+            fs::create_dir_all(home.join("data/mimir")).unwrap();
+            fs::write(home.join("data/mimir/auth-token"), "fixture").unwrap();
+            stub.write("missions.json", r#"{"missions":[]}"#);
+        }
+        if workers {
+            stub.write("listen-skidbladnir", &ports[3].to_string());
+            stub.flag("worker-ok", true);
+            ok(&stub, &home, &["start", "skidbladnir"]);
+        }
+        stub.flag("make-backups-unavailable", true);
+        stub.flag("fail-bootstrap", fail_restart);
+        let next = bundle_with(t.path(), "0.3.0", &[("skidbladnir", skid())]);
+        let message = err(
+            &stub,
+            &home,
+            &["install", next.to_str().unwrap(), "skidbladnir"],
+        );
+        assert!(
+            message.contains("Data backup failed before activation"),
+            "{message}"
+        );
+        assert_eq!(
+            message.contains("retry with viking start."),
+            core && fail_restart
+        );
+        assert_eq!(
+            message.contains("retry with viking start skidbladnir."),
+            workers && fail_restart
+        );
+        assert_eq!(fs::read(home.join("current.json")).unwrap(), current);
+        assert_eq!(
+            fs::read(home.join("data/project.txt")).unwrap(),
+            b"original"
+        );
+        assert!(home.join("backups").is_file());
+        fs::remove_file(home.join("backups")).unwrap();
+        fs::rename(home.join("saved-backups"), home.join("backups")).unwrap();
+        assert_eq!(
+            fs::read(home.join("backups/preserved")).unwrap(),
+            b"older backup"
+        );
+        for path in [
+            "previous.json",
+            "transaction.json",
+            "releases/0.3.0.staging",
+            "releases/0.3.0",
+        ] {
+            assert!(!home.join(path).exists(), "{path}");
+        }
+        for (service, expected) in [("core", core), ("skidbladnir", workers)] {
+            let loaded = stub
+                .state()
+                .join(format!("{}.loaded", label(&home, service)))
+                .exists();
+            assert_eq!(loaded, expected && !fail_restart, "{service}: {message}");
+        }
+        ok(&stub, &home, &["stop"]);
+    }
+}
+
+#[test]
 fn failed_activation_restores_data_pointer_and_rollback_target() {
     let stub = Stub::new();
     let t = tempfile::tempdir().unwrap();

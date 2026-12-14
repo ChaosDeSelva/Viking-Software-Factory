@@ -388,6 +388,24 @@ function ChangeDelivery({
                               },
                             ]}
                           />
+                          {/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(result.resultCommit) && (
+                            <details>
+                              <summary className="cursor-pointer text-sm font-medium text-accent-fg">
+                                Inspect on a local branch
+                              </summary>
+                              <div className="mt-2 space-y-2">
+                                <p className="text-sm text-muted">
+                                  Run this in the project folder above. It creates a branch pointing
+                                  to the verified commit and keeps your current checkout open. If
+                                  Git cannot find that commit, use the patch below.
+                                </p>
+                                <CodeBlock
+                                  title="Create the local branch"
+                                  code={`git branch factory/result-${result.resultCommit.slice(0, 12)} ${result.resultCommit}`}
+                                />
+                              </div>
+                            </details>
+                          )}
                           {result.followUp ? (
                             <PatchBlock
                               title="Follow-up only — use this if you already applied the earlier delivery"

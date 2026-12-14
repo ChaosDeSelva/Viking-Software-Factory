@@ -39,7 +39,7 @@ Local manifests are a deliberate trust boundary: installing one executes its pac
 
 ## Get help on the current screen
 
-Choose **Page Guide** in the Factory window or press **⌘?**. The guide follows the selected screen, explains what its status means, and links to the matching section of the operator docs. You can search it with the services stopped. In a browser dashboard, open **Ask** for the current screen’s introduction and documentation link.
+Choose **Page Guide** in the Factory window or press **Control-Command-G**. The guide follows the selected screen, explains what its status means, and links to the matching section of the operator docs. You can search it with the services stopped. Try “How do I start my first project?”, “Why is my run waiting?” or “Which commit did QA test?” Use Down to focus a result, Return to open it, and Escape to return to the previous page control. Use **Open related guide** for the walkthrough. **Back to previous answer** restores your place. In a browser dashboard, open **Ask** for the current screen’s introduction and documentation link.
 
 ## Private state and service ownership
 
@@ -94,7 +94,9 @@ manager/scripts/build-app.sh /tmp/viking-local-app
 manager/scripts/install-local.sh --offline --companion "/tmp/viking-local-app/Viking Factory.app"
 ```
 
-Offline packaging requires the development dependencies and package caches on the Mac. To reuse a checkout you have already built, add `--skip-build`. After activation, choose **Open updated companion** in the Viking menu. **Check health** shows whether the services and the Heimdall dashboard respond. The previous release and its data backup are available under **Updates**.
+A supplied companion runs the update with its embedded manager. Set `VIKING_CLI` to select a different manager explicitly. Offline packaging requires the development dependencies and package caches on the Mac. To reuse a checkout you have already built, add `--skip-build`. After activation, choose **Open updated companion** in the Viking menu. **Check health** shows whether the services and the Heimdall dashboard respond. The previous release and its data backup are available under **Updates**.
+
+During an update, **Saving a rollback backup** means the manager is copying the previous factory data. Running services pause during this step. The companion refreshes every 30 seconds, so you can leave it open and wait for the next status.
 
 ## Package a release
 

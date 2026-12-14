@@ -1,5 +1,5 @@
 import screenGuides from "@factory/docs/screen-guides.json";
-import { screenHref } from "@factory/docs";
+import { screenHref, sindriGuidePath } from "@factory/docs";
 import { Button, Drawer, Link, Markdown } from "@factory/ui";
 import { docsHrefFor } from "../lib/docs.js";
 import { SINDRI_URL } from "./apps.js";
@@ -22,13 +22,13 @@ export function AskDrawer({
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title="Ask the guide"
-      description="Read about this page or ask Sindri about your project."
+      description="Read about this screen or ask the local guide how to use the factory."
     >
       <div className="flex flex-col gap-5">
         {introduction && <Markdown source={introduction} />}
         <div className="flex flex-wrap gap-2">
           <a
-            href={`${SINDRI_URL}/`}
+            href={new URL(sindriGuidePath("mimir", screen), SINDRI_URL).href}
             target="_blank"
             rel="noreferrer noopener"
             className="inline-flex h-control-md items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-hover"

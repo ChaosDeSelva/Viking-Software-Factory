@@ -525,6 +525,8 @@ interface Message {
   error?: boolean | undefined;
 }
 
+export const useGuideTranscript = () => useState<Message[]>([]);
+
 /**
  * Read-only "Guide" chat (not the Director): asks the docs-backed endpoint and shows answers
  * with links. It never performs actions; answers point to where in the UI to act.
@@ -533,6 +535,7 @@ export function GuideChat<C>({
   ask,
   context,
   suggestions = [],
+  transcript,
   title = "Ask the guide",
   intro = "Ask what something means or what to do next. The guide reads the docs and this project's state; it cannot make changes.",
   maxLength = 2000,
@@ -540,6 +543,7 @@ export function GuideChat<C>({
   className,
 }: {
   ask: (question: string, context: C) => Promise<GuideAnswer>;
+  transcript?: ReturnType<typeof useGuideTranscript>;
   context: C;
   suggestions?: readonly string[] | undefined;
   title?: string | undefined;
@@ -549,10 +553,12 @@ export function GuideChat<C>({
   maxLength?: number | undefined;
   className?: string | undefined;
 }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const localTranscript = useGuideTranscript();
+  const [messages, setMessages] = transcript ?? localTranscript;
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
-  const nextId = useRef(1);
+  const nextId = useRef((messages.at(-1)?.id ?? 0) + 1);
+  const questionField = useRef<HTMLTextAreaElement>(null);
   const inputId = useId();
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -562,6 +568,7 @@ export function GuideChat<C>({
   const send = async (question: string) => {
     const q = question.trim().slice(0, maxLength);
     if (!q || pending) return;
+    questionField.current?.focus({ preventScroll: true });
     setDraft("");
     setMessages((m) => [...m, { id: nextId.current++, role: "user", text: q }]);
     setPending(true);
@@ -706,6 +713,7 @@ export function GuideChat<C>({
         </label>
         <div className="flex items-end gap-2 rounded-md border border-line bg-sunken p-1.5 focus-within:border-focus">
           <textarea
+            ref={questionField}
             id={inputId}
             rows={1}
             value={draft}

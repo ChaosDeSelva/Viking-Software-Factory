@@ -26,6 +26,9 @@ while (( $# )); do
   esac
   shift
 done
+if [[ -n "$companion" && -z "${VIKING_CLI:-}" ]]; then
+  viking="$companion/Contents/Resources/viking"
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/viking-local-install.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT

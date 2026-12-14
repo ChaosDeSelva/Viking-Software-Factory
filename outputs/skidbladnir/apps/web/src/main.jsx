@@ -163,6 +163,7 @@ function App() {
             sindriHref={apps.find((app) => app.id === 'sindri').href}
             open={askOpen}
             onOpenChange={setAskOpen}
+            screenId={screenId}
             guideHref={docsTarget}
             docsHref={appHref(docsTarget)}
           />

@@ -4,6 +4,8 @@
 
 Choose the project in Heimdall and open {{screen:heimdall.pipeline}}. Follow one request across the row. The latest populated stage tells you where to look next.
 
+If a task is waiting, open its run in Sindri. An **approval** names an action that needs a decision. Open {{screen:sindri.needs-you}}, read the action and reason under **Approvals awaiting you**, and approve or reject it there. A **pending** task can be waiting for another task to finish. Open the linked Mimir mission and its **Plan** tab. Follow the incoming arrows in the task graph to the unfinished dependency. If that task is running, open **Live output**. If it is blocked, inspect its reason. Approving an unrelated command cannot release a dependency.
+
 | If you see                            | Open                                                  | What to look for                                                                                                                |
 | ------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | An intake with no run yet             | {{screen:sindri.inbox}}, then the linked spec or plan | Answer any open questions. An approved plan is ready for **Execute plan**.                                                      |
@@ -15,15 +17,15 @@ If the selected project has no work yet, use **New work** in Heimdall. For a wor
 
 ## Sign in and unlock
 
-On the Mac, open **Viking Factory Companion** and use the **Copy** button named for the service or action you need. For a source-launched factory, use the codes printed in its terminal. Each service has its own access token.
+On the Mac, open **Viking Factory Companion** and click **Show sign-in codes**. Copy the code for the service or action you are using. If you started the services from a source checkout, its launcher terminal shows the codes.
 
-| Secret                 | Used for                                                                                                                       | Where                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| Sindri access token    | signing in to Sindri and its API                                                                                               | `sindri token show`, or _Access token_ in the launcher output |
-| Approval pairing code  | approving specs, plans, local exports, knowledge and steward mode changes; accepting or rejecting research; posting PR reviews | printed when Sindri starts; changes on every start            |
-| Mimir access token     | signing in to Mimir                                                                                                            | `mimir token show`                                            |
-| Heimdall access token  | signing in to Heimdall                                                                                                         | printed when Heimdall starts                                  |
-| Heimdall operator code | unlocking actions in Heimdall                                                                                                  | printed when Heimdall starts                                  |
+| Secret                 | Used for                                     | Where                   |
+| ---------------------- | -------------------------------------------- | ----------------------- |
+| Sindri access token    | signing in to Sindri and its API             | **Copy Sindri token**   |
+| Approval pairing code  | approving specs, plans and exports in Sindri | **Copy pairing code**   |
+| Mimir access token     | signing in to Mimir                          | **Copy Mimir token**    |
+| Heimdall access token  | signing in to Heimdall                       | **Copy Heimdall token** |
+| Heimdall operator code | unlocking actions in Heimdall                | **Copy operator code**  |
 
 - **Sindri**: you are signed in with the token. The bottom bar says _Read-only_ until you enter the pairing code, either when you first approve something or from the session item in the bottom bar. It then says _Operator unlocked_ for this browser tab; **Lock approvals** in the same place locks it again. Five wrong codes lock approvals until Sindri restarts.
 - **Heimdall**: after sign-in the session is **Read-only**. Click the session item in the bottom bar (or open {{screen:heimdall.connections}} → _Access_), enter the operator code (**Unlock controls**), then pair Sindri with its pairing code. Without pairing you can still act on Mimir (for example raise a budget), but not approve Sindri specs, plans or exports, or change the steward.
@@ -85,9 +87,9 @@ To stop a run, use **Cancel run** in Sindri (or the run's record in Heimdall). I
 
 ## Check what QA tested
 
-Open the delivery in {{screen:sindri.deliveries}}. In **Requirements**, find the criterion you care about. Read its task gate, the commands in **Tests**, and the QA verdict in **Review findings**. A check with exit code 0 passed that command. A skip, exception or missing check has its own entry and gives a different level of coverage.
+Open {{screen:sindri.deliveries}}, choose the run, and read the **Report** tab. In **Tasks and quality gates**, find the QA task and its Brokkr verdict and quality gate. In **Tests**, each command names its task in parentheses. Look for the QA task’s commands and their pass or fail results. **Review findings** lists the reviewers’ separate decisions. **No test runs recorded** means this report cannot establish a test pass.
 
-When QA inherits verified changes, Mimir puts a receipt named `mimir-verification.json` in the QA worktree under `.mimir/inputs/<dependency>/`. Its `resultCommit` identifies the producing task’s committed change. Its `sourceTree` identifies the files Brokkr checked. QA can receive a different merge commit with identical files. In the QA worktree, `git rev-parse HEAD^{tree}` gives the tree to compare.
+To match that evidence to a commit, use the delivery’s **Local export** tab and copy **Verified result** once the export is ready. For an inherited check, Mimir places `mimir-verification.json` in the QA worktree under `.mimir/inputs/<dependency>/`. Its `resultCommit` identifies the producing task’s commit and `sourceTree` identifies the tree Brokkr checked. In the **Project folder** shown in the export, replace `VERIFIED_COMMIT` with the copied value and run `git rev-parse 'VERIFIED_COMMIT^{tree}'`. Equal tree IDs mean identical tracked files even when the commit IDs differ.
 
 For example, if a broken link was fixed, look for the link check’s command, state and exit code and the Brokkr run ID that recorded them. A matching tree ties those results to the version QA reviewed. QA’s own rerun has a separate run ID. If the tree differs or the required check is missing, open the producing task in {{screen:mimir.mission-detail}} and inspect its verification evidence before exporting.
 
@@ -97,9 +99,23 @@ For example, if a broken link was fixed, look for the link check’s command, st
 2. Read the report: requirements, gates, tests, findings, limitations.
 3. Press **Export local result**. It is refused until every task's quality gate passed. If **Approve local export** buttons appear (one per task), press each (pairing code).
 4. Copy or download the patch. In your project folder run the _apply_ command shown (`git apply --check result.patch && git apply result.patch`). The _undo_ command reverses it.
-5. Commit, push and merge as you normally would. The factory never merges or deploys.
+5. To keep the verified result as a local branch, follow the steps below.
 
 If the patch does not apply, see [Merge conflict](/docs/troubleshooting#merge-conflict).
+
+## Find the verified commit and create a local branch
+
+Open {{screen:sindri.deliveries}}, select the run, and open **Local export**. If **Local result** is empty, choose **Export local result** and complete any **Approve local export** prompts. The installed factory prepares the patch locally.
+
+Under **Local result**, copy **Verified result** and note the **Project folder**. To see the result on a named branch without switching your current checkout, open Terminal in that folder. Replace `VERIFIED_COMMIT` with the copied commit and choose a new local branch name.
+
+```sh
+git show --no-patch --oneline VERIFIED_COMMIT
+git branch factory/first-change VERIFIED_COMMIT
+git rev-parse factory/first-change
+```
+
+The last command should print the full verified commit. This creates a local branch for inspection without opening a pull request. If Git cannot find the commit, check the project folder first. The same **Local export** tab provides the patch and its apply instructions.
 
 ## Request changes
 

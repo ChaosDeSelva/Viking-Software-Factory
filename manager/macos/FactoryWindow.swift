@@ -8,6 +8,7 @@ final class FactoryPlaceholderView: NSView {
     private let message = NSTextField(wrappingLabelWithString: "")
     private let button = NSButton(title: "", target: nil, action: nil)
     private var handler: (() -> Void)?
+    private var specificGuide: FactoryGuideTopic?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -34,7 +35,8 @@ final class FactoryPlaceholderView: NSView {
 
     struct Action { var title: String; var tip: String; var enabled = true; var run: () -> Void }
 
-    func configure(symbol: String, title: String, message: String, action: Action?) {
+    func configure(symbol: String, title: String, message: String, action: Action?, guide: FactoryGuideTopic? = nil) {
+        specificGuide = guide
         image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         self.title.stringValue = title
         self.message.stringValue = message
@@ -46,6 +48,7 @@ final class FactoryPlaceholderView: NSView {
         handler = action?.run
     }
     var guideTopic: FactoryGuideTopic {
+        if let specificGuide { return specificGuide }
         let next = button.isHidden ? "Wait for the status check to finish. Open the companion for service controls and logs." : "Choose “" + button.title + "” on this page. The companion shows installation, service controls and logs."
         return FactoryGuideTopic(title.stringValue, message.stringValue, "What can I do here?", next, "troubleshooting")
     }
@@ -112,7 +115,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     private(set) var ports = FactoryPorts.load()
     private var state: FactoryState?
-    private var statusError: String?
+    private var statusError: FactoryStatusFailure?
     private var busy = false
     private var current: FactoryTab
     private var pages: [FactoryTab: Page] = [:]
@@ -122,6 +125,9 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
     private let windowContent = NSView()
     private let container = NSView()
     private let pageGuide = FactoryGuidePanel()
+    private weak var guideOrigin: NSView?
+    private weak var guideOriginPage: WKWebView?
+    private static let guideFocusWorld = WKContentWorld.world(name: "Page Guide focus")
     private var contentTrailing: NSLayoutConstraint!
     private var lastGuideTopics: [FactoryTab: FactoryGuideTopic] = [:]
     private let placeholder = FactoryPlaceholderView()
@@ -164,6 +170,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
             container.topAnchor.constraint(equalTo: windowContent.topAnchor), container.bottomAnchor.constraint(equalTo: windowContent.bottomAnchor),
         ])
         pageGuide.onClose = { [weak self] in self?.togglePageGuide(nil) }
+        pageGuide.onReturnToPage = { [weak self] tab in self?.present(tab) }
         pageGuide.onDocument = { [weak self] document in
             guard let self else { return }
             self.present(.docs, url: FactoryGuide.documentURL(document, ports: self.ports))
@@ -221,7 +228,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// A failed poll hides the last readiness result while keeping the loaded page available for recovery.
     func statusFailed(_ message: String) {
-        statusError = message
+        statusError = FactoryStatusFailure(message)
         if window?.isVisible == true { update() }
     }
 
@@ -253,9 +260,14 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     private func configureUnavailable(_ name: String) {
         let companion = FactoryPlaceholderView.Action(title: "Show companion", tip: "Opens the companion window, where the factory is installed and updated.") { [weak self] in self?.onShowCompanion() }
-        if let statusError {
-            placeholder.configure(symbol: "exclamationmark.triangle", title: "Couldn't read the factory's status", message: statusError + "\n\nThis is retried every 30 seconds.",
-                                  action: .init(title: "Retry", tip: "Asks the manager for the factory's status now.", enabled: !busy) { [weak self] in self?.onRefresh() })
+        if let failure = statusError {
+            if failure.managerBusy {
+                let guide = FactoryGuideTopic(failure.pageTitle, failure.detail, "What should I do?", "Leave the active operation running. This page updates when the next status check succeeds.", "operator-guide#find-your-next-action")
+                placeholder.configure(symbol: "hourglass", title: failure.pageTitle, message: failure.detail, action: nil, guide: guide)
+            } else {
+                placeholder.configure(symbol: "exclamationmark.triangle", title: failure.pageTitle, message: failure.detail,
+                                      action: .init(title: "Retry", tip: "Asks the manager for the factory's status now.", enabled: !busy) { [weak self] in self?.onRefresh() })
+            }
             return
         }
         guard let s = state else {
@@ -387,8 +399,22 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
         if pageGuide.superview != nil {
             pageGuide.removeFromSuperview()
             contentTrailing.constant = 0
-            if let webView = visibleWebView { window?.makeFirstResponder(webView) }
+            if let origin = guideOrigin, origin.window === window, !origin.isHiddenOrHasHiddenAncestor {
+                window?.makeFirstResponder(origin)
+            } else if let web = visibleWebView { window?.makeFirstResponder(web) }
+            if let web = guideOriginPage {
+                let restore = web === visibleWebView ? "if (globalThis.guideOrigin?.isConnected) globalThis.guideOrigin.focus({preventScroll: true});" : ""
+                web.evaluateJavaScript("\(restore) delete globalThis.guideOrigin;", in: nil, in: Self.guideFocusWorld, completionHandler: nil)
+            }
+            guideOrigin = nil
+            guideOriginPage = nil
         } else {
+            guideOrigin = window?.firstResponder as? NSView
+            if let web = visibleWebView, guideOrigin === web || guideOrigin?.isDescendant(of: web) == true {
+                guideOriginPage = web
+                // WebKit exposes one native responder for many individual HTML form controls.
+                web.evaluateJavaScript("globalThis.guideOrigin = document.activeElement; void 0;", in: nil, in: Self.guideFocusWorld, completionHandler: nil)
+            }
             pageGuide.translatesAutoresizingMaskIntoConstraints = false
             windowContent.addSubview(pageGuide)
             contentTrailing.constant = -312
@@ -399,7 +425,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
             refreshGuide()
             pageGuide.focus()
         }
-        items[Item.guide]?.toolTip = pageGuide.superview == nil ? "Open Page Guide for this screen." : "Close Page Guide."
+        items[Item.guide]?.toolTip = pageGuide.superview == nil ? "Open Page Guide for this screen (Control-Command-G)." : "Close Page Guide (Escape)."
     }
 
     private func refreshGuide() {
@@ -411,7 +437,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
         } else {
             topic = placeholder.guideTopic
         }
-        pageGuide.setPage(topic, tab: current, docsAvailable: statusError == nil && state?.healthy == true)
+        pageGuide.setPage(topic, tab: current, docsAvailable: statusError == nil && state?.healthy == true, isPlaceholder: visibleWebView == nil && statusError?.managerBusy != true)
     }
 
     @objc func factoryBack(_ sender: Any?) { visibleWebView?.goBack() }
@@ -459,7 +485,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
         case Item.back: button("Back", "chevron.backward", #selector(factoryBack(_:)), "Goes back to the previous page in this tab (Command-[)."); item.isNavigational = true
         case Item.forward: button("Forward", "chevron.forward", #selector(factoryForward(_:)), "Goes forward again in this tab (Command-])."); item.isNavigational = true
         case Item.reload: button("Reload", "arrow.clockwise", #selector(factoryReload(_:)), "Reloads this page, or checks the factory again if it isn't showing (Command-R).")
-        case Item.guide: button("Page Guide", "questionmark.circle", #selector(togglePageGuide(_:)), "Open Page Guide for this screen.")
+        case Item.guide: button("Page Guide", "questionmark.circle", #selector(togglePageGuide(_:)), "Open Page Guide for this screen (Control-Command-G).")
         case Item.browser: button("Open in Browser", "safari", #selector(openPageInBrowser(_:)), "Opens this page in your default browser. You may need to sign in there separately (Shift-Command-O).")
         case Item.tabs:
             item.label = "Page"; item.paletteLabel = "Page"; item.toolTip = "Switches between the factory's pages."
