@@ -15,7 +15,12 @@ release = root / "releases" / current["version"]
 components = current["components"]
 assert args.source == Path(os.environ["VIKING_SOURCE"])
 assert args.skip_build
-assert Path(os.environ["PATH"].split(os.pathsep)[0], "node").is_file()
+node = Path(os.environ["PATH"].split(os.pathsep)[0], "node")
+installed_node = release / "core/node"
+assert not node.is_symlink() and os.access(node, os.X_OK)
+assert node.read_bytes() == installed_node.read_bytes()
+if "EXPECTED_NODE_INPUT" in os.environ:
+    assert node.samefile(installed_node) == (os.environ["EXPECTED_NODE_INPUT"] == "link")
 if os.environ.get("VERIFY_OFFLINE"):
     assert os.environ["PNPM_CONFIG_OFFLINE"] == "true"
     assert os.environ["npm_config_offline"] == "true"

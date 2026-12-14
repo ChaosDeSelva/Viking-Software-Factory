@@ -72,7 +72,8 @@ fi
 
 # The packager requires the standalone Node distribution and npm layout from the release.
 mkdir -p "$work/node/bin" "$work/node/lib/node_modules"
-cp "$release/core/node" "$work/node/bin/node"
+# Reusing the installed inode avoids a slow macOS first launch. The packager copies it into the release.
+ln -L "$release/core/node" "$work/node/bin/node" 2>/dev/null || cp "$release/core/node" "$work/node/bin/node"
 cp -R "$release/core/npm-runtime" "$work/node/lib/node_modules/npm"
 cp "$release/core/NODE-LICENSE" "$work/node/LICENSE"
 packager=(python3 -I "$repo/manager/scripts/package-runtime.py"

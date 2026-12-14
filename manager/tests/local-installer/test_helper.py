@@ -32,7 +32,7 @@ class LocalInstallerTests(unittest.TestCase):
         root = self.root / name
         release = root / "releases" / version
         (release / "core/npm-runtime").mkdir(parents=True)
-        (release / "core/node").touch()
+        self.shell(release / "core/node", "echo 25")
         (release / "core/NODE-LICENSE").touch()
         for package in set(components) - {"core"}:
             (release / package).mkdir()
@@ -91,6 +91,17 @@ class LocalInstallerTests(unittest.TestCase):
                       env_overrides={"EXPECTED_COMPANION": str(app)})
         self.exercise("uninstalled", "0.3.0", ["core"], None,
                       flags=["--skip-build", "--companion", str(app)])
+
+    def test_packaging_reuses_the_installed_node(self):
+        self.exercise("linked-node", "0.3.0", ["core"], "0.3.0+local.1",
+                      env_overrides={"EXPECTED_NODE_INPUT": "link"})
+
+    def test_packaging_copies_node_when_hard_links_are_unavailable(self):
+        shell_env = self.root / "no-hard-links.sh"
+        shell_env.write_text('ln() { touch "$VIKING_HOME/link-attempted"; return 1; }\n')
+        self.exercise("copied-node", "0.3.0", ["core"], "0.3.0+local.1",
+                      env_overrides={"BASH_ENV": str(shell_env), "EXPECTED_NODE_INPUT": "copy"})
+        self.assertTrue((self.root / "copied-node/link-attempted").is_file())
 
     def test_supplied_companion_runs_the_update(self):
         app = self.root / "Built Viking.app"
