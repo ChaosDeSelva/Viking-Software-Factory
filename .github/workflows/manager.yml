@@ -23,6 +23,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: python3 -m unittest discover -s scripts
+      - run: python3 -m unittest discover -s tests/local-installer
       - run: python3 ../outputs/hulder-integration/test-factory.py
       - run: node --test ../outputs/local-factory/tests/*.test.mjs
       - name: Build Brokkr for the managed bundle smoke test

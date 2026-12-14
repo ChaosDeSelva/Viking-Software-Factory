@@ -37,6 +37,10 @@ viking stop
 
 Local manifests are a deliberate trust boundary: installing one executes its packaged software during preflight. Only select a bundle you built or trust. Remote updates require a verified Ed25519 manifest signature in addition to package checksums.
 
+## Get help on the current screen
+
+Choose **Page Guide** in the Factory window or press **⌘?**. The guide follows the selected screen, explains what its status means, and links to the matching section of the operator docs. You can search it with the services stopped. In a browser dashboard, open **Ask** for the current screen’s introduction and documentation link.
+
 ## Private state and service ownership
 
 Default root: `~/Library/Application Support/Viking Factory`. Override it with `VIKING_HOME` or `--home /absolute/path` for isolated testing. The manager creates private state directories and uses an exclusive operation lock.
@@ -54,6 +58,8 @@ Launchd owns the background processes, so closing a terminal does not terminate 
 
 During startup the launcher checks the configured local agent sign-ins before Mimir opens its port. Each check can take up to 30 seconds. The companion reports a failed sign-in with its next step. Choose **View logs** for core service errors. If Skidbladnir is loaded and its dashboard does not answer, **View worker logs** opens its separate startup log.
 
+The companion shows **Running** when both service health endpoints and the Heimdall homepage respond. **Starting or unhealthy** means the core job is loaded and a readiness check failed. **Status unavailable** means the companion could not obtain a status report. Choose **Check health** to see details.
+
 Project state lives in `data`, installed code in `releases`, recovery copies in `backups` and logs in `logs`. Developer checkouts are never modified by installation. `uninstall --confirm` removes managed release files but preserves data, backups and configuration. External repositories and accounts are never removed.
 
 ## Updates and recovery
@@ -62,7 +68,7 @@ For the 0.3.0 release, replace the companion with the [new app ZIP](https://gith
 
 This installs prebuilt archives. It does not clone repositories, run git pull or compile every project on the operator’s Mac. Source development remains a separate workflow. Projects do not each need a DMG; one companion app manages the collection, while Hulder can also be distributed independently.
 
-The companion asks the manager to check periodically. Successful cached results suppress checks for 24 hours; Check updates forces a fresh request. Checks happen only while the companion is running and resume after wake. All eight project release feeds are displayed; only a compatible factory bundle is installable. Individual component releases do not silently update the collection. A bundle can include an updated companion. After installing it, choose Open updated companion from the V menu. This opens the new app and exits the old companion.
+Under **Updates**, **Check for updates automatically** controls periodic release checks. Turn it off for a local-only installation. You can still choose **Check for updates** manually. Successful cached results suppress checks for 24 hours; Check updates forces a fresh request. Checks happen only while the companion is running and resume after wake. All eight project release feeds are displayed; only a compatible factory bundle is installable. Individual component releases do not silently update the collection. A bundle can include an updated companion. After installing it, choose Open updated companion from the V menu. This opens the new app and exits the old companion.
 
 Use `channel stable` or `channel preview`. Update selection compares semantic versions and excludes drafts. Stable excludes prereleases. Network failure is reported instead of being interpreted as an available update.
 
@@ -78,6 +84,17 @@ Application checksums and the manifest signature are verified before activation.
 Data is backed up while the managed services are stopped. Rollback restores both the prior application pointer and its data backup, retaining the replaced data separately. Services remain stopped after a manual rollback. Interrupted activation is recorded in `transaction.json`; run Recover update before further installation.
 
 Data schema 1 is the only supported schema. Releases that change it are refused until an explicit migration and recovery strategy is implemented. A new schema is never treated as safe just because the application version increased.
+
+## Run a locally built companion
+
+On a Mac with the factory already installed, run these commands from the factory checkout. The first builds the menu bar app. The second packages the checkout, keeps the installed components, and activates the release with the manager’s backup and rollback support.
+
+```sh
+manager/scripts/build-app.sh /tmp/viking-local-app
+manager/scripts/install-local.sh --offline --companion "/tmp/viking-local-app/Viking Factory.app"
+```
+
+Offline packaging requires the development dependencies and package caches on the Mac. To reuse a checkout you have already built, add `--skip-build`. After activation, choose **Open updated companion** in the Viking menu. **Check health** shows whether the services and the Heimdall dashboard respond. The previous release and its data backup are available under **Updates**.
 
 ## Package a release
 

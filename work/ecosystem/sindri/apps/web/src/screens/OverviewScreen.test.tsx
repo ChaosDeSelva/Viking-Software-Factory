@@ -104,6 +104,38 @@ describe("OverviewScreen", () => {
     expect(hrefs).toContain("#/autonomy?project=p1");
   });
 
+  it("words a budget alert by whether usage is unknown or the budget is used up", async () => {
+    renderWithStore(
+      ui,
+      api({
+        reviews: inbox({
+          budgetAlerts: [
+            {
+              id: "b1",
+              executionId: "e1",
+              planTaskId: "qa",
+              detail: { reason: "budget_exceeded", used: 120, limit: 100 },
+            },
+            {
+              id: "b2",
+              executionId: "e1",
+              planTaskId: "review",
+              detail: { reason: "budget_uncertain", used: 120, limit: 100 },
+            },
+          ],
+        }),
+        listDecisions: [],
+      }),
+    );
+    const list = await screen.findByRole("list", { name: "Waiting for you" });
+    const [exceeded, uncertain] = within(list).getAllByRole("listitem");
+    expect(exceeded!.textContent).toContain("Budget used up: qa");
+    expect(exceeded!.textContent).toContain("Raise the crew budget in Mimir, then retry");
+    expect(uncertain!.textContent).toContain("Budget usage unknown: review");
+    expect(uncertain!.textContent).toContain("Inspect the crew’s usage in Mimir");
+    expect(uncertain!.textContent).not.toContain("Raise the crew budget");
+  });
+
   it("says when nothing needs the operator", async () => {
     renderWithStore(ui, api({ reviews: inbox(), listDecisions: [] }));
     expect(await screen.findByText("Nothing needs you")).toBeTruthy();
@@ -161,5 +193,28 @@ describe("suggestedQuestions", () => {
       "A run is verified pending review. What do I do next?",
       "What should I do next in this project?",
     ]);
+  });
+
+  it("asks about unknown usage, not raising a budget, when every budget alert is uncertain", () => {
+    const q = suggestedQuestions({
+      intakes: [],
+      specs: [],
+      plans: [],
+      runs: [],
+      deliveries: [],
+      reviews: inbox({
+        budgetAlerts: [
+          {
+            id: "b",
+            executionId: "e1",
+            planTaskId: "qa",
+            detail: { reason: "budget_uncertain", used: 120, limit: 100 },
+          },
+        ],
+      }),
+      decisions: [],
+    });
+    expect(q[0]).toBe("A run is blocked because its usage is unknown. What can I do?");
+    expect(q).not.toContain("A run is blocked by its budget. How do I raise it?");
   });
 });

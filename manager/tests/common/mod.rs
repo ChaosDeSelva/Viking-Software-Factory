@@ -48,7 +48,7 @@ out=""; header=""; url=""
 while [ $# -gt 0 ]; do
  case "$1" in
   --output) out="$2"; shift;; --header) header="$2"; shift;;
-  -H|--max-time|--proto|--proto-redir|--max-filesize) shift;;
+  -H|--noproxy|--max-time|--proto|--proto-redir|--max-filesize) shift;;
   -*) ;; *) url="$1";;
  esac; shift
 done
@@ -59,7 +59,12 @@ case "$url" in
   repo=${url#https://api.github.com/repos/ChaosDeSelva/}; repo=${repo%%/*}
   [ -f "$s/github/$repo.json" ] && cat "$s/github/$repo.json" || { echo "rate limited" >&2; exit 22; } ;;
  https://github.com/*) name=${url##*/}; [ -f "$s/assets/$name" ] && cp "$s/assets/$name" "$out" || exit 22 ;;
- http://127.0.0.1:*/) [ -f "$s/worker-ok" ] && printf '<html>' || exit 7 ;;
+ http://127.0.0.1:*/)
+  if [ -f "$s/heimdall-url" ] && [ "$url" = "$(cat "$s/heimdall-url")" ]; then
+   [ -f "$s/heimdall-page" ] && cat "$s/heimdall-page" || exit 22
+  else
+   [ -f "$s/worker-ok" ] && printf '<html>' || exit 7
+  fi ;;
  *) exit 6 ;;
 esac
 "#;

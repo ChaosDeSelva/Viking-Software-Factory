@@ -9,9 +9,9 @@ const SCREENS: readonly [string, string, RegExp][] = [
   ["/", "overview", /Overview/],
   ["/projects", "projects", /Projects/],
   ["/missions", "missions", /Missions/],
-  ["/missions/:mission", "mission detail", /Mission: Add login/],
+  ["/missions/:mission", "mission detail", /Add login/],
   ["/crews", "crews", /Crews/],
-  ["/crews/:crew", "crew detail", /Crew: default/],
+  ["/crews/:crew", "crew detail", /Default crew/],
   ["/agents/:session", "agent inspector", /Agent implementer/],
   ["/reviews", "reviews", /Reviews/],
   ["/activity", "activity", /Activity/],
@@ -26,7 +26,7 @@ for (const scheme of ["light", "dark"] as const) {
         await page.addInitScript((theme) => localStorage.setItem("mimir.theme", theme), scheme);
         await page.goto(`/e2e/harness/index.html?path=${encodeURIComponent(path)}`);
         await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-        await expect(page.getByTestId("connection")).toHaveText(/Live/);
+        await expect(page.getByRole("status").filter({ hasText: "Connection: Live" })).toBeVisible();
         await expectAccessible(page, `${label} (${scheme})`);
       });
     }
@@ -39,6 +39,23 @@ test("mission detail tabs are each accessible", async ({ page }) => {
     await page.getByRole("tab", { name: tab }).click();
     await expect(page.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
     await expectAccessible(page, `mission tab ${tab}`);
+  }
+});
+
+test("Ask explains the current mission screen and links to its guide", async ({ page }) => {
+  for (const [path, anchor, introduction] of [
+    ["/missions", "missions", "Task board"],
+    ["/missions/:mission", "mission-detail", "which task is running or blocked"],
+  ] as const) {
+    await page.goto(`/e2e/harness/index.html?path=${encodeURIComponent(path)}`);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const guide = page.getByRole("dialog", { name: "Ask the guide" });
+    await expect(guide).toContainText(introduction);
+    await expect(guide.getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      `/docs/mimir-screens#${anchor}`,
+    );
+    await expectAccessible(page, `Ask on ${anchor}`);
   }
 });
 

@@ -1,41 +1,34 @@
 import React from 'react';
-import { Callout, Drawer, Link, Stack } from '@factory/ui';
+import screenGuides from '@factory/docs/screen-guides.json';
+import { Drawer, Link, Markdown, Stack } from '@factory/ui';
 
-const QUESTIONS = [
-  'What does a stopped worker cost?',
-  'Why is a worker in Unknown?',
-  'How do I give a worker to a project?',
-];
+// The header receives focus before Radix registers the new overlay's Escape listener.
+function bindInitialEscape(link) {
+  const close = link?.closest('[role="dialog"]')?.querySelector('button[aria-label="Close"]');
+  if (!close) return;
+  const onKey = (event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      event.preventDefault();
+      close.click();
+    }
+  };
+  close.addEventListener('keydown', onKey);
+  return () => close.removeEventListener('keydown', onKey);
+}
 
-/**
- * Skidbladnir holds no Sindri token, so it cannot call the Guide itself. The drawer says so and
- * hands the operator to Sindri's Overview, where the "Ask the factory" Guide runs. Project IDs are
- * per app, so the operator picks the project again there.
- */
-export function AskDrawer({ open, onOpenChange, docsHref, sindriHref }) {
+export function AskDrawer({ open, onOpenChange, guideHref, docsHref, sindriHref }) {
   return (
     <Drawer
       open={open}
       onOpenChange={onOpenChange}
       title="Ask the Guide"
-      description="Plain-words answers about the factory, from the docs and its current state."
+      description="Read about this page or ask Sindri about your project."
     >
       <Stack gap={6}>
-        <Callout tone="info" title="The Guide runs in Sindri">
-          Skidbladnir has no Sindri token, so it cannot ask the Guide from here. Open Sindri's Overview and use “Ask the
-          factory”; choose the project there, as Sindri keeps its own project list. The Guide is read-only: it explains
-          and links, it never acts.
-        </Callout>
-        <Stack gap={2}>
-          <p className="text-sm font-semibold">Questions to try there</p>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted">
-            {QUESTIONS.map((q) => (
-              <li key={q}>{q}</li>
-            ))}
-          </ul>
-        </Stack>
+        {screenGuides[guideHref] && <Markdown source={screenGuides[guideHref]} />}
         <Stack gap={3}>
           <a
+            ref={bindInitialEscape}
             href={sindriHref}
             target="_blank"
             rel="noreferrer noopener"
@@ -48,7 +41,7 @@ export function AskDrawer({ open, onOpenChange, docsHref, sindriHref }) {
             onClick={() => onOpenChange(false)}
             className="text-center text-sm text-accent-fg underline underline-offset-4"
           >
-            Read the docs for this screen instead
+            Read the full screen guide
           </Link>
         </Stack>
       </Stack>

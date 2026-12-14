@@ -19,7 +19,7 @@ The fixed bar at the bottom holds what is not about one project, left to right:
 
 1. **Connection status**: _Live_, _Reconnecting · data may be delayed_ or _Offline · showing the last snapshot_, with a **Reconnect** button when not live. See [Reconnecting](/docs/troubleshooting#reconnecting).
 2. **Session state**: _Read-only_ or _Operator unlocked_. Click it to see what you may do and to unlock. In Sindri, unlocking means entering the approval pairing code; in Heimdall, the operator code (and pairing Sindri). Mimir always shows _Operator unlocked_, because its token allows every action. Skidbladnir has no session.
-3. **Global pages**: Sindri: Projects, Harnesses, Autonomy (all), Settings. Mimir: Projects, Settings. Heimdall: Notifications, Projects, Connections, Fleet, Autonomy (all). Skidbladnir: Setup guide.
+3. **Global pages**: Sindri: Projects, Harnesses, Autonomy (all), Settings. Mimir: Projects, Settings. Heimdall: Notifications, Documents, Projects, Connections, Fleet, Autonomy (all). Skidbladnir: Setup guide.
 4. **App extras**: Mimir's **?** help button; Skidbladnir's simulation or cloud mode badge.
 5. **Help**: Docs and Ask.
 6. **Account**: the theme menu (light, dark, system; shared by the apps in this browser) and Sign out (not in Skidbladnir).
@@ -36,7 +36,7 @@ Opens these pages. It keeps the app around them, so you can read next to your wo
 
 ## Ask
 
-Opens the **Guide**: a chat that explains what you are looking at and what to do next. The Overview in Sindri and in Heimdall also shows it inline as _Ask the factory_. Skidbladnir cannot ask it directly and links to Sindri's instead. It answers from these docs and a short summary of the selected project's state (counts and statuses of specs, plans, runs, deliveries, waiting decisions). It never performs actions or approvals; it tells you which screen to use. It is not the Director, which writes specs.
+Open **Ask** for a local explanation of the current screen and a link to its full guide. In Mimir and Skidbladnir, **Open the Guide in Sindri** takes you to follow-up questions. Sindri and Heimdall also show the interactive Guide on Overview as _Ask the factory_. It answers from these docs and a short summary of the selected project's state (counts and statuses of specs, plans, runs, deliveries, waiting decisions). It never performs actions or approvals; it tells you which screen to use. It is not the Director, which writes specs.
 
 Good questions:
 

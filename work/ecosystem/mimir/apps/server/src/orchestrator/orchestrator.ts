@@ -51,11 +51,14 @@ import { RUNTIME_AT_CAPACITY, isCapacityAware } from "../fleet-runtime/adapter.j
 import type { FailedCheck, ReadModel } from "../readmodel.js";
 import { argvFor } from "../templates.js";
 import {
+  RECEIPT_FILE,
   WORKSPACE_INVALID,
   WorkspaceInvalidError,
+  checkpointReceipt,
   inputArtifacts,
   inputsNote,
   prepareWorkspace,
+  verificationReceipt,
   writeInputs,
   type DependencyInput,
   type PlannedInput,
@@ -1425,14 +1428,16 @@ export class Orchestrator {
       (async () => {
         const prepared = await this.enqueue(() => this.prepareVerification(taskId));
         if (prepared === null) return;
+        const { sourceTree, ...input } = prepared;
         let result: VerificationResult | MimirError;
         try {
-          result = await this.verifier.verify({ ...prepared, signal: ac.signal });
+          result = await this.verifier.verify({ ...input, signal: ac.signal });
         } catch (err) {
           result = isMimirError(err) ? err : new MimirError("internal", message(err));
         }
-        if (ac.signal.aborted) return;
-        await this.enqueue(() => this.finishVerification(taskId, result));
+        await this.enqueue(() => {
+          if (!ac.signal.aborted) return this.finishVerification(taskId, result, sourceTree);
+        });
       })().finally(() => {
         if (this.verifications.get(taskId) === ac) this.verifications.delete(taskId);
       }),
@@ -1450,6 +1455,7 @@ export class Orchestrator {
         testCommand: string[];
         harnessRef?: string;
         taskTitle: string;
+        sourceTree: string | undefined;
         verifierConfig?: unknown;
         env?: Record<string, string>;
         timeoutMs?: number;
@@ -1521,6 +1527,16 @@ export class Orchestrator {
     // Opaque to Mimir: the configured verifier (Brokkr) reads it.
     const verifierConfig = task.verification ?? projectSettings(project).verification;
     return {
+      sourceTree:
+        verifierConfig !== undefined
+          ? await this.git.sourceTree?.(worktree.id).catch((err: unknown) => {
+              this.log.warn(
+                { taskId, err: message(err) },
+                "native verification source snapshot unavailable",
+              );
+              return undefined;
+            })
+          : undefined,
       taskId: task.id,
       taskTitle: task.title,
       ...this.verificationSettings(project),
@@ -1547,14 +1563,30 @@ export class Orchestrator {
     const planned: PlannedInput[] = [];
     const used = new Set<string>();
     for (const dependency of dependencies) {
-      const chosen = inputArtifacts(this.rm.latestAttemptArtifacts(dependency.id), (id) =>
-        this.rm.artifactNames.get(id),
-      );
+      const artifacts = this.rm.latestAttemptArtifacts(dependency.id);
+      const chosen = inputArtifacts(artifacts, (id) => this.rm.artifactNames.get(id));
       const files: PlannedInput["files"] = [];
       for (const [name, artifact] of chosen) {
         const located = this.artifacts.locate(artifact.id);
         const content = located ? await readFile(located.path).catch(() => null) : null;
         if (content !== null) files.push({ name, content });
+      }
+      if (
+        dependency.resultCommit &&
+        artifacts.some((a) => a.kind === "brokkr.verification-report")
+      ) {
+        for (const a of artifacts) {
+          if (a.kind !== "file" || this.rm.artifactNames.has(a.id)) continue;
+          const located = this.artifacts.locate(a.id);
+          if (!located) continue;
+          const content = await readFile(located.path).catch(() => null);
+          const receipt =
+            content && checkpointReceipt(content, dependency.id, dependency.resultCommit);
+          if (receipt) {
+            files.push({ name: RECEIPT_FILE, content: receipt });
+            break;
+          }
+        }
       }
       if (files.length === 0) continue;
       let dir = slug(dependency.title, "task", 60);
@@ -1625,12 +1657,14 @@ export class Orchestrator {
   private async finishVerification(
     taskId: string,
     result: VerificationResult | MimirError,
+    checkedTree?: string,
   ): Promise<void> {
     const now = this.now();
     let task = this.task(taskId);
     if (task.status !== "verifying") return;
     let passed = false;
     let reason = "verification_failed";
+    let reportArtifactId: string | undefined;
     if (result instanceof MimirError) {
       reason = `verification_error: ${result.code}: ${result.message}`;
       this.log.warn({ taskId, err: result.message }, "verifier failed");
@@ -1657,7 +1691,12 @@ export class Orchestrator {
         });
       }
       if (result.source === "brokkr" && result.report !== undefined) {
-        this.recordArtifact(now, task, "brokkr.verification-report", JSON.stringify(result.report));
+        reportArtifactId = this.recordArtifact(
+          now,
+          task,
+          "brokkr.verification-report",
+          JSON.stringify(result.report),
+        );
       }
     }
     if (passed) {
@@ -1665,13 +1704,29 @@ export class Orchestrator {
       const worktree = this.activeWorktree(taskId);
       try {
         if (!worktree) throw new Error("verified task has no worktree");
-        const commit = await this.git.checkpoint(worktree.id);
+        const { commit, sourceTree } =
+          checkedTree && this.git.checkpointWithTree
+            ? await this.git.checkpointWithTree(worktree.id)
+            : { commit: await this.git.checkpoint(worktree.id), sourceTree: null };
         resultCommit = commit;
+        // A verifier can generate or alter source files while running. Bind only an unchanged source tree.
+        const verification =
+          !(result instanceof MimirError) &&
+          reportArtifactId &&
+          sourceTree &&
+          checkedTree === sourceTree
+            ? verificationReceipt(task.id, commit, sourceTree, reportArtifactId, result.report)
+            : undefined;
         this.recordArtifact(
           now,
           task,
           "file",
-          JSON.stringify({ kind: "verified-result", commit, worktreeId: worktree.id }),
+          JSON.stringify({
+            kind: "verified-result",
+            commit,
+            worktreeId: worktree.id,
+            verification,
+          }),
         );
       } catch (err) {
         // Fails this attempt (once); the scheduler retries it while attempts are left.

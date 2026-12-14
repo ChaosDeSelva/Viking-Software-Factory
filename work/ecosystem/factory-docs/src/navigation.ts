@@ -95,6 +95,7 @@ export const NAV: Readonly<Record<AppId, readonly NavScreen[]>> = {
     top("autonomy", "Autonomy", "Decide"),
     action("new-work", "New work"),
     bottom("notifications", "Notifications"),
+    bottom("documents", "Documents"),
     bottom("projects", "Projects"),
     bottom("connections", "Connections"),
     bottom("fleet", "Fleet"),

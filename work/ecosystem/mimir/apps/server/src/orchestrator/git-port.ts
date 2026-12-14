@@ -37,6 +37,9 @@ export interface WorktreePort {
   baseRefOf(id: string): string | undefined;
   applyDecisionLog(id: string, entries: readonly DecisionLogEntry[]): Promise<void>;
   checkpoint(id: string): Promise<string>;
+  /** Ports that can bind native checks to the precise product tree expose both methods. */
+  sourceTree?(id: string): Promise<string>;
+  checkpointWithTree?(id: string): Promise<{ commit: string; sourceTree: string }>;
   exportResult(
     projectId: string,
     repoPath: string,
@@ -72,6 +75,14 @@ export class GitWorktreePort implements WorktreePort {
 
   checkpoint(id: string): Promise<string> {
     return this.manager.checkpoint(id);
+  }
+
+  sourceTree(id: string): Promise<string> {
+    return this.manager.sourceTree(id);
+  }
+
+  checkpointWithTree(id: string): Promise<{ commit: string; sourceTree: string }> {
+    return this.manager.checkpointWithTree(id);
   }
 
   exportResult(

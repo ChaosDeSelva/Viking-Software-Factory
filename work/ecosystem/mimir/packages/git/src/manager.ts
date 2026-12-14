@@ -634,10 +634,39 @@ export class GitManager {
 
   /** Freeze a successful task's code independently of later edits to its worktree. */
   async checkpoint(id: string): Promise<string> {
+    return (await this.checkpointWithTree(id)).commit;
+  }
+
+  /** The product tree a checkpoint would commit, without publishing a result ref. */
+  async sourceTree(id: string): Promise<string> {
+    const rec = this.active(id);
+    await auditRepoConfig(rec.repoPath);
+    await this.assertNoNestedRepos(rec);
+    return (await this.resultSourceTree(rec, await this.scratch(rec))).tree;
+  }
+
+  /** Return the tree used to write the result commit, even if the worktree changes afterwards. */
+  async checkpointWithTree(id: string): Promise<{ commit: string; sourceTree: string }> {
     const rec = this.active(id);
     await auditRepoConfig(rec.repoPath);
     await this.assertNoNestedRepos(rec);
     const scratch = await this.scratch(rec);
+    const { tree, headSha } = await this.resultSourceTree(rec, scratch);
+    const sha = await this.resultCommit(
+      scratch,
+      tree,
+      [headSha],
+      `Verified task ${rec.worktree.taskId}`,
+    );
+    await this.importResult(rec.repoPath, scratch, sha);
+    await git(rec.repoPath, ["update-ref", `refs/mimir/results/${rec.worktree.taskId}`, sha]);
+    return { commit: sha, sourceTree: tree };
+  }
+
+  private async resultSourceTree(
+    rec: Record_,
+    scratch: ScratchRepo,
+  ): Promise<{ tree: string; headSha: string }> {
     const snap = await this.snapshotWorkingTree(rec);
     // Runtime review/log artifacts belong to the evidence store, not downstream source trees.
     const index = join(scratch.gitDir, `result-index-${randomUUID()}`);
@@ -659,15 +688,7 @@ export class GitManager {
     } finally {
       await rm(index, { force: true });
     }
-    const sha = await this.resultCommit(
-      scratch,
-      tree,
-      [snap.headSha],
-      `Verified task ${rec.worktree.taskId}`,
-    );
-    await this.importResult(rec.repoPath, scratch, sha);
-    await git(rec.repoPath, ["update-ref", `refs/mimir/results/${rec.worktree.taskId}`, sha]);
-    return sha;
+    return { tree, headSha: snap.headSha };
   }
 
   /** Combine immutable verified dependency results; conflicts stop dispatch before an agent runs. */

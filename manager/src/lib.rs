@@ -666,18 +666,12 @@ impl Manager {
             return false;
         }
         [cfg.mimir_port, cfg.sindri_port].iter().all(|p| {
-            run(Command::new("curl").args([
-                "--fail",
-                "--silent",
-                "--max-time",
-                "1",
-                &format!("http://127.0.0.1:{p}/v1/health"),
-            ]))
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .map(|v| v["status"] == "ok")
-            .unwrap_or(false)
-        })
+            Self::local_health_get(*p, "/v1/health")
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .is_some_and(|v| v["status"] == "ok")
+        }) && Self::local_health_get(cfg.heimdall_port, "/")
+            .is_ok_and(|page| page.contains("<title>Heimdall</title>"))
     }
     pub fn start_skidbladnir(&self) -> Result<Value> {
         let cfg = self.config()?;
@@ -722,16 +716,19 @@ impl Manager {
         self.bootout("skidbladnir")?;
         Err("Skidbladnir did not become ready. Inspect local logs.".into())
     }
-    fn worker_ready(&self, port: u16) -> bool {
+    fn local_health_get(port: u16, path: &str) -> Result<String> {
         run(Command::new("curl").args([
+            "--noproxy",
+            "127.0.0.1",
             "--fail",
             "--silent",
             "--max-time",
             "1",
-            &format!("http://127.0.0.1:{port}/"),
+            &format!("http://127.0.0.1:{port}{path}"),
         ]))
-        .map(|body| body.contains("<html"))
-        .unwrap_or(false)
+    }
+    fn worker_ready(&self, port: u16) -> bool {
+        Self::local_health_get(port, "/").is_ok_and(|body| body.contains("<html"))
     }
     fn bootout(&self, service: &str) -> Result<()> {
         if self.running(service) {

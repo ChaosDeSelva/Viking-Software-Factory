@@ -1,11 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RuntimeSessionSpec } from "@mimir/protocol";
+import type { Artifact, RuntimeSessionSpec } from "@mimir/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DOCUMENT_CONTRACT } from "../templates.js";
 import { ARTIFACT_COLLECTION_DIR } from "./collect.js";
-import { INPUTS_DIR } from "./inputs.js";
+import {
+  INPUTS_DIR,
+  RECEIPT_FILE,
+  checkpointReceipt,
+  inputArtifacts,
+  verificationReceipt,
+} from "./inputs.js";
 import { DOCUMENT_MISSING, DOCUMENT_MISSING_NOTE, slug } from "./orchestrator.js";
 import { FAST_TEST_COMMAND, harness, type Harness, type Json } from "./test-harness.js";
 
@@ -131,6 +137,78 @@ describe("slug for input directories", () => {
     [`${"a".repeat(59)} b`, "a".repeat(59)],
   ])("%s -> %s", (title, expected) => {
     expect(slug(title, "task", 60)).toBe(expected);
+  });
+});
+
+describe("native verification receipts", () => {
+  it("reserves the projected filename for the completing attempt's controller artifact", () => {
+    const artifact = (id: string, kind: Artifact["kind"]) => ({ id, kind }) as Artifact;
+    const names = new Map([
+      ["file", RECEIPT_FILE],
+      ["named-report", RECEIPT_FILE],
+      ["note", "verification.md"],
+    ]);
+    const artifacts = [
+      artifact("file", "file"),
+      artifact("recheck", "file"),
+      artifact("note", "report"),
+      artifact("report", "brokkr.verification-report"),
+      artifact("named-report", "report"),
+    ];
+    expect([...inputArtifacts(artifacts, (id) => names.get(id))]).toEqual([
+      ["verification.md", artifacts[2]],
+    ]);
+  });
+
+  it("only forwards the completing task's immutable checkpoint, including after an operator recheck", () => {
+    const verification = { taskId: "task", resultCommit: "final", sourceTree: "tree" };
+    const checkpoint = { kind: "verified-result", commit: "final", verification };
+    const read = (content: unknown) =>
+      checkpointReceipt(Buffer.from(JSON.stringify(content)), "task", "final")?.toString();
+    expect(read(checkpoint)).toBe(JSON.stringify(verification));
+    expect(read({ ...checkpoint, kind: "operator-verification-recheck" })).toBeUndefined();
+    expect(read({ ...checkpoint, commit: "prior" })).toBeUndefined();
+    expect(
+      read({ ...checkpoint, verification: { ...verification, taskId: "other" } }),
+    ).toBeUndefined();
+    expect(read({ kind: "verified-result", commit: "final" })).toBeUndefined();
+  });
+  it("preserves skipped checks and omits full output and malformed or misbound native reports", () => {
+    const report = {
+      id: "run_1",
+      taskId: "task",
+      verdict: "passed",
+      harness: { lockDigest: "digest" },
+      checks: [
+        {
+          id: "unit",
+          required: true,
+          state: "passed",
+          exitCode: 0,
+          command: ["pnpm", "test"],
+          log: "/private/log",
+        },
+        { id: "integration", required: false, state: "skipped" },
+      ],
+    };
+    const receipt = (payload: unknown) =>
+      verificationReceipt("task", "commit", "tree", "artifact", payload);
+    expect(receipt(report)).toEqual({
+      taskId: "task",
+      resultCommit: "commit",
+      sourceTree: "tree",
+      reportArtifactId: "artifact",
+      runId: "run_1",
+      lockDigest: "digest",
+      verdict: "passed",
+      checks: [
+        { id: "unit", required: true, state: "passed", exitCode: 0, command: ["pnpm", "test"] },
+        { id: "integration", required: false, state: "skipped" },
+      ],
+    });
+    expect(receipt({ ...report, taskId: "other" })).toBeUndefined();
+    expect(receipt({ ...report, verdict: "failed" })).toBeUndefined();
+    expect(receipt(undefined)).toBeUndefined();
   });
 });
 

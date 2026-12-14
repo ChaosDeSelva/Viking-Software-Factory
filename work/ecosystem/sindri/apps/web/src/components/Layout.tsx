@@ -1,3 +1,4 @@
+import screenGuides from "@factory/docs/screen-guides.json";
 import { getTerm, glossary, NAV, screenHref, termHref } from "@factory/docs";
 import {
   AppShell,
@@ -6,6 +7,7 @@ import {
   Drawer,
   GlossaryProvider,
   GuideChat,
+  Markdown,
   Icon,
   KeyValue,
   Link,
@@ -348,8 +350,8 @@ export function Layout(props: { children: ReactNode }) {
     icon: GLOBAL_ICONS[view],
   }));
   const apps = useMemo(() => switcherApps(projectId), [projectId]);
-  const docsHref =
-    (state.view === "docs" ? null : screenHref("sindri", state.view)) ?? "/docs/sindri-screens";
+  const docsHref = screenHref("sindri", state.view) ?? "/docs/sindri-screens";
+  const introductions: Readonly<Record<string, string>> = screenGuides;
   const pageTitle = label(state.view);
 
   return (
@@ -402,7 +404,8 @@ export function Layout(props: { children: ReactNode }) {
       </div>
       {props.children}
       <Drawer open={askOpen} onOpenChange={setAskOpen} title="Ask the factory">
-        <AskGuide screen={state.view} title="Guide" />
+        {introductions[docsHref] && <Markdown source={introductions[docsHref]} />}
+        <AskGuide screen={state.view} title="Ask a question" />
       </Drawer>
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </AppShell>

@@ -41,12 +41,49 @@ async function expectNoSeriousA11yViolations(page: Page, label: string) {
 const notice = (page: Page) => page.locator('div[role="status"][aria-live="polite"]');
 
 /** Project tabs live in the top bar; global pages (Projects, Settings, …) in the bottom bar. */
-const nav = (page: Page, name: string) =>
-  page
+async function nav(page: Page, name: string) {
+  const label = new RegExp(`^${name}( \\d+)?$`);
+  const link = page
     .getByRole("navigation", { name: /^(Project pages|Global pages)$/ })
-    .getByRole("link", { name: new RegExp(`^${name}( \\d+)?$`) })
-    .first()
-    .click();
+    .getByRole("link", { name: label })
+    .first();
+  if (await link.isVisible()) return link.click();
+  await page.getByRole("button", { name: /^Project pages \(current:/ }).click();
+  await page.getByRole("menuitem", { name: label }).click();
+}
+
+test("Ask shows the current screen before a question and submits its context", async ({ page }) => {
+  const questions: unknown[] = [];
+  await page.route("**/v1/guide/ask", async (route) => {
+    questions.push(route.request().postDataJSON());
+    await route.fulfill({
+      json: { answer: "Choose Projects to register a local repository.", links: [], sources: [] },
+    });
+  });
+  await page.goto("/");
+  await page.getByLabel("API token", { exact: true }).fill(E2E_TOKEN);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).last().click();
+  const guide = page.getByRole("dialog", { name: "Ask the factory" });
+  await expect(guide).toContainText("The project at a glance");
+  await page.keyboard.press("Escape");
+  await nav(page, "Projects");
+  await expect(page.getByRole("link", { name: "Docs", exact: true })).toHaveAttribute(
+    "href",
+    /section=projects/,
+  );
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(guide).toContainText("Every registered project");
+  expect(questions).toHaveLength(0);
+  await expectNoSeriousA11yViolations(page, "Ask on Projects");
+  const question = "Where do I add a repository?";
+  await guide.getByLabel("Your question").fill(question);
+  await guide.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(guide.getByRole("log")).toContainText("Choose Projects");
+  expect(questions).toEqual([
+    { question, context: expect.objectContaining({ app: "sindri", screen: "projects" }) },
+  ]);
+});
 
 test("create project, bootstrap, intake, draft, answer, approve, plan, execute, deliver", async ({
   page,

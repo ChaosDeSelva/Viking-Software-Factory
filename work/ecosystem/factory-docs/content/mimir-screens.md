@@ -4,6 +4,8 @@ Mimir runs the work: missions, tasks, crews and agents. Sindri creates most miss
 
 The session item in the bottom bar always says _Operator unlocked_: Mimir's token allows every action, including raising budgets and stopping agents.
 
+Open **Ask** on a mission, crew or agent screen for an offline explanation and a link to that screen’s guide. Follow the link to Sindri if you want to ask about the selected project.
+
 ## {{label:mimir.sign-in}}
 
 Paste Mimir's access token. Get it with `mimir token show`. The token lives in `~/.mimir/auth-token` unless `MIMIR_AUTH_TOKEN` is set.
@@ -22,7 +24,7 @@ All missions with a filter, the _Task board_ (one column per task status), and _
 
 ## {{label:mimir.mission-detail}}
 
-One mission, in tabs:
+Open **Plan** to see which task is running or blocked. Use **Timeline** for events, **Tests** for recorded test runs and **Artifacts** for evidence from this mission.
 
 - _Plan_: the task graph and the task list with each task's status, attempt and agent. A running task has a **Live output** link that opens its agent with the terminal already following. A task [Blocked](/docs/statuses#blocked-task-status) by _budget_exceeded_ has a **Raise budget** button in its row, and a callout above the graph counts the blocked tasks with its own **Raise budget** button.
 - _Timeline_: the mission's events.

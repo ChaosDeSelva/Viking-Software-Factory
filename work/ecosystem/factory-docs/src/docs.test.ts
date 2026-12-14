@@ -155,7 +155,7 @@ const APP_SCREEN_KEYS: Readonly<Record<(typeof APP_IDS)[number], readonly string
   ],
   heimdall: [
     ...["overview", "new-work", "pipeline", "crews-agents", "execution-graph", "activity"],
-    ...["in-progress", "quality-approvals", "autonomy", "notifications", "projects"],
+    ...["in-progress", "quality-approvals", "autonomy", "notifications", "documents", "projects"],
     ...["connections", "fleet"],
     "autonomy-all",
   ],
@@ -184,7 +184,16 @@ const SHELLS: Readonly<Record<(typeof APP_IDS)[number], { top: string[]; bottom:
       ...["Decide › Quality & approvals", "Decide › Autonomy"],
     ],
     bottom: [
-      ...["Notifications", "Projects", "Connections", "Fleet", "Autonomy (all)", "Docs", "Ask"],
+      ...[
+        "Notifications",
+        "Documents",
+        "Projects",
+        "Connections",
+        "Fleet",
+        "Autonomy (all)",
+        "Docs",
+        "Ask",
+      ],
     ],
   },
   skidbladnir: {

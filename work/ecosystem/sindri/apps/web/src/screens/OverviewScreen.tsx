@@ -16,6 +16,7 @@ import { AskGuide } from "../components/Layout.js";
 import { Button, LoadState, ScreenHeader, Status, Card } from "../components/ui.js";
 import { useApi, useLoad, useStore } from "../store/context.js";
 import { runNumbers } from "./RunsScreen.js";
+import { isBudgetUncertain } from "./budget-alert.js";
 import { routeHash } from "../store/route.js";
 import type { View } from "../store/reducer.js";
 
@@ -49,8 +50,11 @@ export function suggestedQuestions(s: Snapshot | null): string[] {
   const out: string[] = [];
   if ((s?.reviews?.escalations.length ?? 0) > 0)
     out.push("Why is a task escalated and what should I do?");
-  if ((s?.reviews?.budgetAlerts.length ?? 0) > 0)
+  const alerts = s?.reviews?.budgetAlerts ?? [];
+  if (alerts.some((b) => !isBudgetUncertain(b.detail)))
     out.push("A run is blocked by its budget. How do I raise it?");
+  if (alerts.some((b) => isBudgetUncertain(b.detail)))
+    out.push("A run is blocked because its usage is unknown. What can I do?");
   if ((s?.reviews?.approvals.length ?? 0) > 0) out.push("What is waiting for my approval?");
   if ((s?.decisions?.length ?? 0) > 0) out.push("What does the steward want me to decide?");
   if (s?.runs?.some((r) => r.status === "verified_pending_review"))
@@ -219,13 +223,24 @@ function NeedsYou({ s, href }: { s: Snapshot; href: (v: View, e?: object) => str
       status: <Status value={e.escalation} domain="escalation" tooltip={false} />,
       to: href("needs-you"),
     })),
-    ...(r?.budgetAlerts ?? []).map((b) => ({
-      key: `b:${b.id}`,
-      title: `Budget used up: ${b.planTaskId ?? "mission"}`,
-      meta: "Raise the crew budget in Mimir, then retry",
-      status: <Status value="budget_exceeded" domain="blocked-reason" tooltip={false} />,
-      to: href("needs-you"),
-    })),
+    ...(r?.budgetAlerts ?? []).map((b) => {
+      const uncertain = isBudgetUncertain(b.detail);
+      return {
+        key: `b:${b.id}`,
+        title: `${uncertain ? "Budget usage unknown" : "Budget used up"}: ${b.planTaskId ?? "mission"}`,
+        meta: uncertain
+          ? "Inspect the crew’s usage in Mimir"
+          : "Raise the crew budget in Mimir, then retry",
+        status: (
+          <Status
+            value={uncertain ? "budget_uncertain" : "budget_exceeded"}
+            domain="blocked-reason"
+            tooltip={false}
+          />
+        ),
+        to: href("needs-you"),
+      };
+    }),
     ...(s.decisions ?? []).map((d) => ({
       key: `d:${d.id}`,
       title: d.subject.label,

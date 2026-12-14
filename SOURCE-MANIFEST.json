@@ -4,14 +4,16 @@
     "repository": "https://github.com/ChaosDeSelva/Mimir",
     "commit": "7e0ac0f590db03e82b926c8fc457df7046b02e1f",
     "releaseTag": "v0.2.0",
-    "integratedSource": "work/ecosystem/mimir"
+    "integratedSource": "work/ecosystem/mimir",
+    "integrationAdaptation": "The integrated runner passes verified Git trees and check results to dependent tasks. The web app uses the bundled screen guides."
   },
   {
     "project": "sindri",
     "repository": "https://github.com/ChaosDeSelva/Sindri",
     "commit": "ff6309a553f21dd0afc6601e09cc589ed2cf8162",
     "releaseTag": "v0.2.0",
-    "integratedSource": "work/ecosystem/sindri"
+    "integratedSource": "work/ecosystem/sindri",
+    "integrationAdaptation": "The integrated reviewer uses the native verification result for each dependency. Budget reports distinguish unknown usage, and the Guide indexes the bundled operator docs."
   },
   {
     "project": "brokkr",
@@ -26,14 +28,15 @@
     "commit": "b71b8637a171356a1d8c7fe5d00c230dc60b8bcb",
     "releaseTag": "v0.2.0",
     "integratedSource": "outputs/heimdall",
-    "integrationAdaptation": "Embedded tests use the umbrella repository sibling-source paths; standalone tests use independent repository paths."
+    "integrationAdaptation": "Embedded tests use the umbrella repository sibling-source paths; standalone tests use independent repository paths. The web app includes help for the current screen."
   },
   {
     "project": "skidbladnir",
     "repository": "https://github.com/ChaosDeSelva/Skidbladnir",
     "commit": "8874e26a8618a6f4cb95e440c27d733e64051bf4",
     "releaseTag": "v0.2.0",
-    "integratedSource": "outputs/skidbladnir"
+    "integratedSource": "outputs/skidbladnir",
+    "integrationAdaptation": "The web app includes separate guides for the fleet and the selected worker."
   },
   {
     "project": "bifrost",

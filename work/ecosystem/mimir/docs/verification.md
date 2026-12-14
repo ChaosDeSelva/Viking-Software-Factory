@@ -66,6 +66,14 @@ Before each session starts (any mode), Mimir prepares the worktree's `.mimir`:
   `changed-files` and result commits, and is not collected (only the top level of
   `.mimir/artifacts/` is).
 
+When a dependency passes Brokkr verification and its checked source tree matches its result commit,
+Mimir also places `mimir-verification.json` in that dependency's input directory. Compare
+`sourceTree` with `git rev-parse HEAD^{tree}` to see whether the checks cover the inherited code.
+If the worktree combines several dependencies, each receipt covers only its own dependency's tree.
+The receipt identifies the result commit, native report artifact, harness lock, and each check's
+state and recorded exit code. A skipped check has no passing result. If the source changed during
+verification, the native report remains available in the artifact store.
+
 ## Verifiers
 
 | Project settings | Verifier |

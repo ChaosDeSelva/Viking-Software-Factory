@@ -16,7 +16,9 @@ With a project picked and no workers for it, the page says how many workers belo
 
 ## {{label:skidbladnir.worker-detail}}
 
-One worker, next to the list: its id, project, template, lifetime, creation time, expiry, provider and lifecycle buttons: **Stop**, **Start**, **Reboot**, **Terminate** (asks to confirm). In cloud mode a worker also has:
+One worker, next to the list. Check its project, template, provider and expiry, or use **Stop**, **Start**, **Reboot** or **Terminate**. Termination asks you to confirm.
+
+Cloud workers also provide these tools.
 
 - _Remote execution_: run a shell command through the cloud's remote command service. It runs with the machine agent's privileges. **Refresh result**, **Cancel command**.
 - _Terminal and files_: the command to open an interactive terminal from this machine, and **Collect artifact** for a file up to 12 KiB from `/tmp/skidbladnir-workspace`. Collected files stay downloadable after the worker is gone.
@@ -37,4 +39,4 @@ The bottom-bar **Setup guide** opens the setup guide page that ships with Skidbl
 
 ## Ask in Skidbladnir
 
-Skidbladnir has no Sindri token, so it cannot ask the Guide itself. **Ask** opens a panel with questions to try and **Open the Guide in Sindri**, which opens Sindri's Overview (keeping the project) where _Ask the factory_ runs. It also links to the docs for the current screen.
+**Ask** shows an offline explanation of the current worker screen and links to its docs. Use **Open the Guide in Sindri** for a follow-up about the selected project.

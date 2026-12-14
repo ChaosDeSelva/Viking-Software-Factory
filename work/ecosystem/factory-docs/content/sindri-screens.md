@@ -126,7 +126,7 @@ Modes and pause live in {{screen:sindri.autonomy-all}}.
 
 ## {{label:sindri.project-settings}}
 
-Settings for the selected project: the gear at the right end of the top bar. Five tabs:
+Use the gear at the right end of the top bar to change how the selected project runs checks, choose its default guidance or search its repository index.
 
 - _Execution profile_: checks, check network, environment variables, PATH additions, agent sandbox and verification timeout. See [Execution profile](/docs/glossary#execution-profile).
 - _Feedback Graph_: whether lessons are linked (automatically, by you, or not), the lessons in use, and an override of the Feedback Graph project key.

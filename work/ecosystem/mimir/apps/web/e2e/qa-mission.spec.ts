@@ -48,6 +48,7 @@ async function connect(page: Page, env: E2eInfo): Promise<void> {
 test("mission page is accessible while running and when complete", async ({ page }) => {
   // The FakeRuntime mission takes about a minute on a busy machine; leave headroom.
   test.setTimeout(240_000);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   const env = e2eInfo();
   const { project } = await api<{ project: { id: string } }>(env, "POST", "/v1/projects", {
     name: "qa-axe",
@@ -107,6 +108,6 @@ test("mission page is accessible while running and when complete", async ({ page
 
   await expect(page.getByText("3 of 3 tasks completed")).toBeVisible({ timeout: 30_000 });
   await expectAccessible(page, "mission page (completed, light)");
-  await page.emulateMedia({ colorScheme: "dark" });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await expectAccessible(page, "mission page (completed, dark)");
 });

@@ -20,6 +20,10 @@ build="$out/swift-build"
 mkdir -p "$build"
 "${swift[@]}" "$root/macos/FactoryLinks.swift" "$root/macos/tests/FactoryLinksTests.swift" -o "$build/factory-links-tests"
 "$build/factory-links-tests"
+"${swift[@]}" "$root/macos/FactoryLinks.swift" "$root/macos/FactoryGuide.swift" "$root/macos/tests/FactoryGuideTests.swift" -o "$build/factory-guide-tests"
+"$build/factory-guide-tests"
+"${swift[@]}" "$root/macos/FactoryLinks.swift" "$root/macos/FactoryGuide.swift" "$root/macos/FactoryGuidePanel.swift" "$root/macos/tests/FactoryGuidePanelTests.swift" -framework AppKit -o "$build/factory-guide-panel-tests"
+"$build/factory-guide-panel-tests"
 if [ -f "$root/update-public-key.txt" ] && [ -z "${VIKING_UPDATE_PUBLIC_KEY:-}" ]; then
  export VIKING_UPDATE_PUBLIC_KEY="$(cat "$root/update-public-key.txt")"
 fi
@@ -54,7 +58,7 @@ build_number=${version%%[-+]*}
 # Start from an empty bundle so nothing from an earlier build (such as a dSYM) is signed into it.
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-"${swift[@]}" "$root/macos/main.swift" "$root/macos/FactoryLinks.swift" "$root/macos/FactoryWindow.swift" -framework AppKit -framework ServiceManagement -framework WebKit -o "$build/VikingFactory"
+"${swift[@]}" "$root/macos/main.swift" "$root/macos/FactoryLinks.swift" "$root/macos/FactoryGuide.swift" "$root/macos/FactoryGuidePanel.swift" "$root/macos/FactoryWindow.swift" -framework AppKit -framework ServiceManagement -framework WebKit -o "$build/VikingFactory"
 cp "$build/VikingFactory" "$app/Contents/MacOS/VikingFactory"
 # Native dependencies also carry linker debug-map paths, which rustc cannot rewrite.
 xcrun strip -S -o "$app/Contents/Resources/viking" "$build/rust/release/viking"

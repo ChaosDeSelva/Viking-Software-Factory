@@ -36,8 +36,8 @@ Humans stay in control of merges, secrets and destructive operations.
 * **Artifact**, **usage**: recorded outputs and token or cost samples. Artifact kinds include
   `diff`, `review`, `screenshot`, `test.output`, `report` (`*.md`, served as `text/markdown`) and
   `file`.
-* **Dependency inputs**: before each attempt Mimir copies the `report` artifacts, `sources.json`
-  and `review.json` of each completed dependency into `.mimir/inputs/<slug>/` of the task's
+* **Dependency inputs**: before each attempt Mimir copies the `report` artifacts, `sources.json`,
+  `review.json` and available native verification receipts of each completed dependency into `.mimir/inputs/<slug>/` of the task's
   worktree, so a document task's output reaches the tasks after it. The folder is excluded from
   diffs, commits and artifact collection.
 

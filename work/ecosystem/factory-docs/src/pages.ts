@@ -170,6 +170,21 @@ export function getPage(slug: string): DocPage | undefined {
   return pages.find((p) => p.slug === slug);
 }
 
+/** The opening paragraph of the published screen guide, including its inline Markdown. */
+export function screenIntroduction(app: AppId, screenId: string): string | undefined {
+  const screen = navScreen(app, screenId);
+  if (!screen) return undefined;
+  const { slug, anchor } = screenDoc(app, screen);
+  const blocks = getPage(slug)?.body.split(/\n\s*\n/);
+  if (!blocks) return undefined;
+  const heading = blocks.findIndex(
+    (block) => block.startsWith("## ") && headingAnchors(block)[0]?.anchor === anchor,
+  );
+  if (heading < 0) return undefined;
+  const paragraph = blocks[heading + 1]?.trim();
+  return paragraph && !paragraph.startsWith("#") ? paragraph : undefined;
+}
+
 export const docsIndex: DocsIndex = {
   version: "0.1.1",
   base: "/docs",

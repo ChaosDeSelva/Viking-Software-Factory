@@ -47,7 +47,7 @@ const PAGE_TITLES = {
   'not-found': 'Not found',
 };
 // Docs section for each screen: the bottom-bar Docs link opens the guide for the current page.
-const SCREEN_IDS = { fleet: 'fleet', launch: 'launch', history: 'history' };
+const SCREEN_IDS = { fleet: 'fleet', launch: 'launch', history: 'history', docs: 'docs' };
 
 const renderLink = (props) => <a {...props} href={appHref(props.href)} />;
 const glossaryHref = (term) => {
@@ -81,7 +81,8 @@ function App() {
     { id: 'launch', label: 'Launch', href: href.launch() },
     { id: 'history', label: 'Event history', href: href.history() },
   ];
-  const docsTarget = SCREEN_IDS[route.page] ? screenHref('skidbladnir', SCREEN_IDS[route.page]) : '/docs';
+  const screenId = route.page === 'fleet' && route.workerId ? 'worker-detail' : SCREEN_IDS[route.page];
+  const docsTarget = (screenId && screenHref('skidbladnir', screenId)) || '/docs';
   const modeChip = fleet.data && (
     <Tooltip
       content={
@@ -162,6 +163,7 @@ function App() {
             sindriHref={apps.find((app) => app.id === 'sindri').href}
             open={askOpen}
             onOpenChange={setAskOpen}
+            guideHref={docsTarget}
             docsHref={appHref(docsTarget)}
           />
         </AppShell>

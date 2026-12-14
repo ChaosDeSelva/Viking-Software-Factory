@@ -1,5 +1,6 @@
 import { lstat, mkdir, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { z } from "zod";
 import { INPUTS_DIR } from "@mimir/git";
 import type { Artifact } from "@mimir/protocol";
 import { ARTIFACT_COLLECTION_DIR } from "./collect.js";
@@ -27,6 +28,8 @@ export interface PlannedInput {
   files: { name: string; content: Buffer }[];
 }
 
+export const RECEIPT_FILE = "mimir-verification.json";
+
 /** The newest artifact per file name among those a dependent receives. */
 export function inputArtifacts(
   artifacts: readonly Artifact[],
@@ -35,10 +38,72 @@ export function inputArtifacts(
   const byName = new Map<string, Artifact>();
   for (const a of artifacts) {
     const name = nameOf(a.id);
-    if (name === undefined) continue;
+    if (name === undefined || name === RECEIPT_FILE) continue;
     if (a.kind === "report" || INPUT_FILE_NAMES.has(name)) byName.set(name, a);
   }
   return byName;
+}
+
+// Project the native report fields a reviewer needs; arbitrary logs stay in the artifact store.
+const nativeCheck = z.object({
+  id: z.string(),
+  required: z.boolean(),
+  command: z.array(z.string()).optional(),
+  state: z.string(),
+  exitCode: z.number().nullable().optional(),
+});
+const nativeReport = z.object({
+  id: z.string(),
+  taskId: z.string(),
+  verdict: z.literal("passed"),
+  harness: z.object({ lockDigest: z.string() }),
+  checks: z.array(nativeCheck),
+  exceptions: z.array(z.unknown()).optional(),
+});
+
+export function verificationReceipt(
+  taskId: string,
+  resultCommit: string,
+  sourceTree: string,
+  reportArtifactId: string,
+  report: unknown,
+) {
+  const native = nativeReport.safeParse(report);
+  if (!native.success || native.data.taskId !== taskId) return undefined;
+  const { id, verdict, harness, checks } = native.data;
+  return {
+    taskId,
+    resultCommit,
+    sourceTree,
+    reportArtifactId,
+    runId: id,
+    lockDigest: harness.lockDigest,
+    exceptionCount: native.data.exceptions?.length,
+    verdict,
+    checks,
+  };
+}
+
+// Only controller-authored checkpoint files (unnamed in the artifact ledger) are supplied here.
+export function checkpointReceipt(
+  content: Buffer,
+  taskId: string,
+  resultCommit: string,
+): Buffer | undefined {
+  try {
+    const checkpoint = JSON.parse(content.toString("utf8"));
+    const receipt = checkpoint?.verification;
+    if (
+      checkpoint?.kind === "verified-result" &&
+      checkpoint.commit === resultCommit &&
+      receipt?.taskId === taskId &&
+      receipt.resultCommit === resultCommit
+    )
+      return Buffer.from(JSON.stringify(receipt));
+  } catch {
+    // Older and unrelated file artifacts may contain any bytes.
+  }
+  return undefined;
 }
 
 const lstatOrNull = (path: string) => lstat(path).catch(() => null);

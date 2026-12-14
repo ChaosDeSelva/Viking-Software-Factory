@@ -26,6 +26,7 @@ import {
 } from "../components/ui.js";
 import { APP_URLS, heimdallHref, mimirCrewHref } from "../config.js";
 import { useApi, useLoad, useReportError, useStore } from "../store/context.js";
+import { budgetNumbers } from "./budget-alert.js";
 
 type GateFailure = ReviewsInbox["gateFailures"][number];
 type Finding = ReviewsInbox["findings"][number];
@@ -256,48 +257,21 @@ export function ReviewsScreen() {
   );
 }
 
-/** The numbers Sindri recorded for a budget block; anything missing or odd is left out. */
-export function budgetNumbers(detail: unknown): {
-  reason: string;
-  unit?: string;
-  used?: number;
-  limit?: number;
-  budgetId?: string;
-  crewId?: string;
-} {
-  const d = (typeof detail === "object" && detail !== null ? detail : {}) as Record<
-    string,
-    unknown
-  >;
-  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-  const out: ReturnType<typeof budgetNumbers> = { reason: str(d["reason"]) ?? "budget_exceeded" };
-  const unit = str(d["unit"]);
-  const used = num(d["used"]);
-  const limit = num(d["limit"]);
-  const budgetId = str(d["budgetId"]);
-  const crewId = str(d["crewId"]);
-  if (unit) out.unit = unit;
-  if (used !== undefined) out.used = used;
-  if (limit !== undefined) out.limit = limit;
-  if (budgetId) out.budgetId = budgetId;
-  if (crewId) out.crewId = crewId;
-  return out;
-}
+export { budgetNumbers };
 
-/**
- * A task parked on its crew's hard budget: the numbers, what they mean, and where to raise the
- * budget (Mimir's crew page; Heimdall shows the same block). Sindri cannot raise it itself.
- */
 function BudgetBlock({ alert, projectId }: { alert: BudgetAlert; projectId: string }) {
   const n = budgetNumbers(alert.detail);
   const task = alert.planTaskId ?? "the mission";
-  const hasNumbers = n.used !== undefined && n.limit !== undefined;
+  const uncertain = n.reason === "budget_uncertain";
+  // Stale numbers from an earlier budget.exceeded must not make unmeasured usage look measured.
+  const hasNumbers = !uncertain && n.used !== undefined && n.limit !== undefined;
   return (
     <li className="flex flex-col gap-3 rounded-md border border-warning-border bg-warning-bg/40 p-4 text-sm">
       <Cluster gap={2} justify="between">
         <span className="inline-flex min-w-0 items-center gap-2 font-medium">
-          <span className="[overflow-wrap:anywhere]">Budget used up: {task}</span>
+          <span className="[overflow-wrap:anywhere]">
+            {uncertain ? "Budget usage unknown" : "Budget used up"}: {task}
+          </span>
           <InfoHint term="Crew budget" />
         </span>
         <Status value={n.reason} domain="blocked-reason" />
@@ -323,15 +297,22 @@ function BudgetBlock({ alert, projectId }: { alert: BudgetAlert; projectId: stri
         </>
       ) : (
         <p className="text-muted">
-          {n.reason === "budget_uncertain"
+          {uncertain
             ? "Mimir cannot measure the crew's usage against its hard budget, so the task waits."
             : "The crew budget is used up; Mimir has not reported the numbers yet."}
         </p>
       )}
-      <p className="text-muted">
-        Raise the crew budget in Mimir; the task then continues on its own. Or answer the escalation
-        above with skip, replan or abort.
-      </p>
+      {uncertain ? (
+        <p className="text-muted">
+          Inspect the crew’s usage in Mimir. To start a fresh run, cancel this run and run the
+          approved plan with an available agent that reports usage.
+        </p>
+      ) : (
+        <p className="text-muted">
+          Raise the crew budget in Mimir; the task then continues on its own. Or answer the
+          escalation above with skip, replan or abort.
+        </p>
+      )}
       <Cluster gap={2}>
         <a
           className="inline-flex h-control-sm items-center rounded-md bg-accent px-3 text-sm font-medium text-on-accent hover:bg-accent-hover"
@@ -339,7 +320,7 @@ function BudgetBlock({ alert, projectId }: { alert: BudgetAlert; projectId: stri
           target="_blank"
           rel="noreferrer noopener"
         >
-          Raise it in Mimir
+          {uncertain ? "Inspect usage in Mimir" : "Raise it in Mimir"}
         </a>
         <a
           className="inline-flex h-control-sm items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-hover"

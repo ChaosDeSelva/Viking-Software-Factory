@@ -2,7 +2,7 @@
 
 Heimdall watches Sindri and Mimir together. It is read-only until you unlock operator controls; then every action asks for a reason and is recorded in the audit history. Clicking any record (a task, a run, a crew, an agent) opens its inspector with details, raw source data and the actions that apply to it. Intakes, runs and deliveries carry a kind badge: Change, Research or PR review. A research delivery's inspector shows the document with its sources, checks and guidance, and **Accept document**, **Reject document** and _Ask a follow-up question_. A PR review's inspector shows the review read-only, with **Edit and post in Sindri**: editing and posting happen there.
 
-The top bar groups the project tabs in two: **Watch** (Overview, Pipeline, Crews & agents, Execution graph, Activity) and **Decide** (In progress, Quality & approvals, with a count, and Autonomy). **New work** is the primary button at the right end of the top bar. The bottom bar holds the global pages (Notifications, Projects, Connections, Fleet, Autonomy (all)), then Docs, Ask, the theme menu and Sign out. The session item at its left (_Read-only_ or _Operator unlocked_) opens the operator unlock and Sindri pairing forms. `⌘K` / `Ctrl+K` jumps to a page, project or task.
+The top bar groups the project tabs in two: **Watch** (Overview, Pipeline, Crews & agents, Execution graph, Activity) and **Decide** (In progress, Quality & approvals, with a count, and Autonomy). **New work** is the primary button at the right end of the top bar. The bottom bar holds the global pages (Notifications, Documents, Projects, Connections, Fleet, Autonomy (all)), then Docs, Ask, the theme menu and Sign out. The session item at its left (_Read-only_ or _Operator unlocked_) opens the operator unlock and Sindri pairing forms. `⌘K` / `Ctrl+K` jumps to a page, project or task.
 
 ## {{label:heimdall.sign-in}}
 
@@ -63,9 +63,13 @@ Your decision queue, global with a project filter: failures, blocked tasks, appr
 
 All projects (global): open one, edit its execution profile, archive or restore it. Use the project picker's _Manage projects…_ to get here.
 
+## {{label:heimdall.documents}}
+
+Open **Documents** to reuse work in the selected project. **Uploaded files** holds Markdown and images you supplied. The document list holds plan and research deliveries with a recorded decision. Open a document to read the result, or use it as context for new work. Pending decisions appear in {{screen:heimdall.quality-approvals}}.
+
 ## {{label:heimdall.connections}}
 
-Global access and services, in four sections:
+Use **Services** to test the Mimir and Sindri connections and **Access** to unlock controls or pair Sindri. **Audit history** shows the outcome of each requested action.
 
 - _Services_: Mimir and Sindri addresses and tokens. **Test connection** checks them; **Save connection** stores them privately. Changing a connection clears its cached events and needs Sindri pairing again.
 - _Access_: **Unlock controls** with the operator code, and pair Sindri with its approval pairing code. See [Sign in and unlock](/docs/operator-guide#sign-in-and-unlock).

@@ -1,10 +1,21 @@
 # Operator guide
 
-What you do as the person running the factory, and what each control really does.
+## Find your next action
+
+Choose the project in Heimdall and open {{screen:heimdall.pipeline}}. Follow one request across the row. The latest populated stage tells you where to look next.
+
+| If you see                            | Open                                                  | What to look for                                                                                                                |
+| ------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| An intake with no run yet             | {{screen:sindri.inbox}}, then the linked spec or plan | Answer any open questions. An approved plan is ready for **Execute plan**.                                                      |
+| A running mission with a pending task | {{screen:mimir.mission-detail}}                       | Follow its incoming dependencies. When an agent starts, open its session to see recent output.                                  |
+| **Needs you**                         | {{screen:sindri.needs-you}}                           | Read the action and reason on the waiting item. A command approval, a budget block and a plan revision have different remedies. |
+| A verified run with a delivery        | {{screen:sindri.delivery-detail}}                     | Read **Requirements**, **Tests** and **Review findings** before deciding what to do with the result.                            |
+
+If the selected project has no work yet, use **New work** in Heimdall. For a worked example, follow [Ticket to delivery](/docs/ticket-to-delivery).
 
 ## Sign in and unlock
 
-The factory uses separate secrets on purpose. The terminal that started it prints them all.
+On the Mac, open **Viking Factory Companion** and use the **Copy** button named for the service or action you need. For a source-launched factory, use the codes printed in its terminal. Each service has its own access token.
 
 | Secret                 | Used for                                                                                                                       | Where                                                         |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
@@ -54,7 +65,7 @@ The steward usually has a recommendation. In Automatic mode it may answer retry 
 
 Each plan task has a token budget (defaults by role: implementer 1M; reviewer, security reviewer, lead and investigator 400k; QA 500k; docs 300k). Sindri sends Mimir one hard budget per crew: the sum of its tasks' budgets. Mimir warns at 80%. At 100% it stops dispatching that crew's tasks and parks them as blocked with _budget exceeded_. Sindri then shows an escalation with the numbers (`tokens used/limit`).
 
-To continue, press **Raise budget** and set a higher limit, then answer retry if the escalation is still open:
+For **Budget used up**, compare recorded usage to the limit. If you want to fund another attempt, press **Raise budget** and retry if the escalation is still open. For **Budget usage unknown**, follow [Budget blocked](/docs/troubleshooting#budget-blocked). Controls for a measured limit are available here:
 
 - **Heimdall**: on the task in {{screen:heimdall.overview}} → _Needs you_, in {{screen:heimdall.quality-approvals}}, or in the task's inspector. Needs operator controls unlocked; the change is sent with your reason and recorded in the audit history.
 - **Mimir**: on {{screen:mimir.mission-detail}}, in the blocked-tasks callout or the task's row.
@@ -71,6 +82,14 @@ Usage marked _estimated_ or _unavailable_ is not exact. _Unavailable_ is not zer
 - Heimdall shows everything together and keeps notifications. **Watch live** (on {{screen:heimdall.overview}}, {{screen:heimdall.crews-agents}} and a run's inspector) opens an agent's live session.
 
 To stop a run, use **Cancel run** in Sindri (or the run's record in Heimdall). It cancels the Mimir mission, closes its open Needs you items and expires pending approvals.
+
+## Check what QA tested
+
+Open the delivery in {{screen:sindri.deliveries}}. In **Requirements**, find the criterion you care about. Read its task gate, the commands in **Tests**, and the QA verdict in **Review findings**. A check with exit code 0 passed that command. A skip, exception or missing check has its own entry and gives a different level of coverage.
+
+When QA inherits verified changes, Mimir puts a receipt named `mimir-verification.json` in the QA worktree under `.mimir/inputs/<dependency>/`. Its `resultCommit` identifies the producing task’s committed change. Its `sourceTree` identifies the files Brokkr checked. QA can receive a different merge commit with identical files. In the QA worktree, `git rev-parse HEAD^{tree}` gives the tree to compare.
+
+For example, if a broken link was fixed, look for the link check’s command, state and exit code and the Brokkr run ID that recorded them. A matching tree ties those results to the version QA reviewed. QA’s own rerun has a separate run ID. If the tree differs or the required check is missing, open the producing task in {{screen:mimir.mission-detail}} and inspect its verification evidence before exporting.
 
 ## Export a delivery
 

@@ -1577,6 +1577,24 @@ describe("DeliveryLoop: a task parked on its crew budget escalates to a human", 
     const review = reviewOf(h, exec.id);
     expect(review).toMatchObject({ blockedReason: "budget_uncertain", escalation: "ask" });
     expect(review.escalationReason).toContain("cannot measure the crew's usage");
+    expect(review.escalationReason).toContain("Inspect the crew’s usage in Mimir");
+    expect(review.escalationReason).toContain("with an available agent that reports usage");
+    expect(review.escalationReason).not.toMatch(/Raise the crew budget|then retry/);
+  });
+
+  it("refuses a premature retry of budget_uncertain without telling the operator to raise the budget", async () => {
+    const { h, exec, inject } = await parkedRun();
+    inject.blocked("budget_uncertain");
+    await h.loop.resume(exec.id);
+    const error = await h.loop
+      .resolveEscalation(exec.id, "review", { decision: "retry", actor: "operator", reason: "again" })
+      .catch((e: unknown) => e as Error);
+    expect(error).toMatchObject({ code: "invalid_state" });
+    const message = (error as Error).message;
+    expect(message).toContain("usage is unknown");
+    expect(message).toContain("Inspect the crew’s usage in Mimir");
+    expect(message).not.toContain("Raise the crew budget");
+    expect(reviewOf(h, exec.id).escalation).toBe("ask");
   });
 
   it("gives budget_uncertain no numbers even after an earlier budget.exceeded", async () => {

@@ -209,6 +209,9 @@ interface BudgetUse {
   mimirEventId: string;
 }
 
+const UNKNOWN_USAGE_RECOVERY =
+  "Inspect the crew’s usage in Mimir. To start a fresh run, cancel this run and run the approved plan with an available agent that reports usage.";
+
 /** `blocked_reason` and escalation reason of a task parked on a budget. */
 function budgetReasons(block: BudgetBlock, use: BudgetUse | undefined) {
   // Unmeasured usage has no numbers; an older `budget.exceeded` would show stale ones.
@@ -220,9 +223,13 @@ function budgetReasons(block: BudgetBlock, use: BudgetUse | undefined) {
       : use
         ? `the crew budget is used up (${use.unit} ${use.used} of ${use.limit}, budget ${use.budgetId})`
         : "the crew budget is used up";
+  const advice =
+    block === "budget_uncertain"
+      ? UNKNOWN_USAGE_RECOVERY
+      : "Raise the crew budget in Mimir, then retry; or skip, replan or abort.";
   return {
     blockedReason,
-    escalationReason: `${blockedReason}: blocked in Mimir because ${what}. Raise the crew budget in Mimir, then retry; or skip, replan or abort.`,
+    escalationReason: `${blockedReason}: blocked in Mimir because ${what}. ${advice}`,
   };
 }
 
@@ -629,7 +636,9 @@ export class DeliveryLoop {
       if (!released)
         throw new SindriError(
           "invalid_state",
-          `Mimir still holds ${planTaskId} on its budget (${task.blocked_reason}). Raise the crew budget in Mimir first; once Mimir returns the task to ready, retry continues the run. Or skip, replan or abort.`,
+          budgetBlock === "budget_uncertain"
+            ? `Mimir still holds ${planTaskId} because its usage is unknown (${task.blocked_reason}). ${UNKNOWN_USAGE_RECOVERY}`
+            : `Mimir still holds ${planTaskId} on its budget (${task.blocked_reason}). Raise the crew budget in Mimir first; once Mimir returns the task to ready, retry continues the run. Or skip, replan or abort.`,
         );
     } else if (decision === "retry") {
       await this.mimir.retry(task.mimir_task_id, {

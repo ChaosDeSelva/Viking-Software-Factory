@@ -4,6 +4,22 @@ import { CREW_BUDGET_POLICY, crewKey, idempotencyKey, mapPlan, mimirRoleFor } fr
 import { approvedPlan, planTask } from "./testing.js";
 
 describe("plan to Mimir mapping", () => {
+  it.each(["reviewer", "qa", "security"] as const)(
+    "asks %s to check the source and outcomes of dependency verification",
+    (role) => {
+      const mapped = mapPlan(
+        approvedPlan([planTask("build"), planTask("inspect", { role, dependsOn: ["build"] })]),
+      );
+      const [build, inspect] = mapped.tasks;
+      expect(build!.brief).toContain("Run the project checks and leave your source changes");
+      expect(inspect!.brief).not.toContain("leave your source changes");
+      expect(inspect!.brief).toContain("mimir-verification.json");
+      expect(inspect!.brief).toContain("git rev-parse HEAD^{tree}");
+      expect(inspect!.brief).toContain("missing, failed, or mismatched checks");
+      expect(inspect!.brief).toContain("Use request_changes for real defects or missing evidence");
+    },
+  );
+
   it("passes the exact assigned acceptance text to workers and reviewers", () => {
     const mapped = mapPlan(
       approvedPlan([planTask("review", { role: "reviewer", acceptanceCriteria: ["AC7"] })]),

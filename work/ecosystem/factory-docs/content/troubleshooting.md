@@ -53,7 +53,7 @@ curl -sS -X PATCH "http://127.0.0.1:7700/v1/crews/<crew id>/budget" \
 
 Find the crew id in Mimir's {{screen:mimir.crews}} or the mission's _Agents_ tab.
 
-_Budget unknown_ means Mimir cannot measure usage and the budget is set to block when unknown. Either raise the limit or set `"onUnknown": "allow"` in the same API request.
+**Budget usage unknown** means the worker did not supply enough usage data to enforce its hard limit. Raising the numeric limit cannot supply the missing measurement. Check which worker and provider ran the task. Inspect the crew’s usage in Mimir. To start a fresh run, cancel this run and execute the approved plan with an agent that reports usage. Changing the policy to allow unknown usage lets work proceed without that measurement and requires a separate operator decision.
 
 ## An agent hit its usage limit
 

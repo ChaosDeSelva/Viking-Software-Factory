@@ -504,12 +504,16 @@ function instructionFor(
   else if (research) lines.push(...factCheckBrief(research, task));
   else {
     lines.push(
-      "Work only in this task worktree. Dependency changes are already present. Do not push, merge into the original project, or modify factory configuration. Run the project checks and leave your source changes in the worktree.",
+      "Work only in this task worktree. Dependency changes are already present. Do not push, merge into the original project, or modify factory configuration.",
     );
-    if (["reviewer", "qa", "security"].includes(task.role))
+    if (["reviewer", "qa", "security"].includes(task.role)) {
       lines.push(
+        "Run project checks your session permits. Inspect the dependency evidence under .mimir/inputs/. When a dependency supplies mimir-verification.json, compare its sourceTree with git rev-parse HEAD^{tree}, verify the harness lock, and check required commands, outcomes and exits against the assigned criteria. Cite the native run ID for matching tests. Record direct reruns separately. The factory runs this task’s pinned checks after the review is collected. Identify missing, failed, or mismatched checks in your review.",
         `Independently inspect the inherited implementation and acceptance criteria. ${REVIEW_JSON_CONTRACT} Use request_changes for real defects or missing evidence. Do not approve without checking.`,
       );
+    } else {
+      lines.push("Run the project checks and leave your source changes in the worktree.");
+    }
   }
   const images = plan?.work?.images ?? [];
   if (images.length)

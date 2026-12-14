@@ -619,6 +619,22 @@ describe("verified task handoff", () => {
     expect(await readFile(join(repo, "SPEC.md"), "utf8")).toBe(verified);
   });
 
+  it("reports the committed source tree of a dirty worktree, and a tree that changed after the check differs", async () => {
+    const w = await mgr.createWorktree(input({ taskSlug: "source-tree" }));
+    await writeFile(join(w.path, "dirty.txt"), "uncommitted\n");
+    await mkdir(join(w.path, ".mimir", "artifacts"), { recursive: true });
+    await writeFile(join(w.path, ".mimir", "artifacts", "note.md"), "runtime only\n");
+    const before = await mgr.sourceTree(w.id);
+    const unchanged = await mgr.checkpointWithTree(w.id);
+    expect(unchanged.sourceTree).toBe(before);
+    expect(sh(repo, "rev-parse", `${unchanged.commit}^{tree}`).trim()).toBe(before);
+    expect(sh(repo, "ls-tree", "-r", "--name-only", unchanged.commit)).toContain("dirty.txt");
+    expect(sh(repo, "ls-tree", "-r", "--name-only", unchanged.commit)).not.toContain(".mimir");
+    expect(sh(repo, "rev-parse", `${await mgr.checkpoint(w.id)}^{tree}`).trim()).toBe(before);
+    await writeFile(join(w.path, "dirty.txt"), "edited during the check\n");
+    expect((await mgr.checkpointWithTree(w.id)).sourceTree).not.toBe(before);
+  });
+
   it("exports a complete immutable binary-safe result that applies and reverses locally", async () => {
     const a = await mgr.createWorktree(input({ taskSlug: "local-export" }));
     const bytes = Buffer.from([0, 255, 2, 3, 0]);

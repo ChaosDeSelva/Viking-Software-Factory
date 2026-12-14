@@ -193,4 +193,40 @@ describe("ReviewsScreen inbox content", () => {
       within(without!).getByRole("link", { name: "Raise it in Mimir" }).getAttribute("href"),
     ).not.toContain("/crews/");
   });
+
+  it("explains unknown usage without suggesting a budget raise, even with stale numbers", async () => {
+    const api = mockApi({
+      reviews: inbox({
+        budgetAlerts: [
+          {
+            id: "b1",
+            executionId: "e1",
+            planTaskId: "qa",
+            detail: {
+              reason: "budget_uncertain",
+              used: 120,
+              limit: 100,
+              unit: "tokens",
+              crewId: "crew_1",
+            },
+          },
+        ],
+      }),
+    });
+    renderWithStore(ui, api);
+    const alerts = await screen.findByRole("list", { name: "Budget alerts" });
+    const [block] = within(alerts).getAllByRole("listitem");
+    const text = block!.textContent ?? "";
+    expect(text).toMatch(/^Budget usage unknown: qa/);
+    expect(text).toContain("Mimir cannot measure the crew's usage");
+    expect(text).toContain("fresh run");
+    expect(text).not.toContain("Budget used up");
+    expect(text).not.toContain("Raise the crew budget");
+    expect(within(block!).queryByRole("progressbar")).toBeNull();
+    expect(text).not.toContain("120 of 100");
+    expect(within(block!).queryByRole("link", { name: "Raise it in Mimir" })).toBeNull();
+    expect(
+      within(block!).getByRole("link", { name: "Inspect usage in Mimir" }).getAttribute("href"),
+    ).toMatch(/\/crews\/crew_1$/);
+  });
 });

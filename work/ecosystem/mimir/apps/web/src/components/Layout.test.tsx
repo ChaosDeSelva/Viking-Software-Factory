@@ -80,12 +80,12 @@ describe("Layout", () => {
     expect(signOut).toHaveBeenCalled();
   });
 
-  it("Ask opens a drawer that sends the operator to Sindri's guide", async () => {
+  it("Ask explains the current mission list and links to Sindri for project questions", async () => {
     const user = userEvent.setup();
-    renderLayout(mockClient());
+    renderLayout(mockClient(), "/missions");
     await user.click(screen.getByRole("button", { name: "Ask" }));
     const drawer = screen.getByRole("dialog", { name: "Ask the guide" });
-    expect(drawer.textContent).toMatch(/no Sindri access token/i);
+    expect(drawer.textContent).toContain("Task board");
     const link = within(drawer).getByRole("link", { name: "Open the Guide in Sindri" });
     expect(link.getAttribute("href")).toBe("http://127.0.0.1:4310/");
     await user.keyboard("{Escape}");

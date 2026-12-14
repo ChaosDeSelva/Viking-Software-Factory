@@ -10,3 +10,11 @@ const write = (name, value) =>
 write("glossary.json", mod.glossary);
 write("docs.json", mod.docsIndex);
 write("statuses.json", mod.statuses);
+const introductions = {};
+for (const screen of mod.screens) {
+  const introduction = mod.screenIntroduction(screen.app, screen.screen);
+  if (!introduction)
+    throw new Error(`Missing screen introduction for ${screen.app}.${screen.screen}`);
+  introductions[screen.href] = introduction;
+}
+write("screen-guides.json", introductions);

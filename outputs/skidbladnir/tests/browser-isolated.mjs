@@ -116,6 +116,16 @@ try {
         /^#\/docs\/skidbladnir-screens#worker-fleet$/,
       );
       assert.equal(await page.getByRole('link', { name: 'Setup guide' }).getAttribute('href'), '/site/guide.html');
+      const ask = page.getByRole('button', { name: 'Ask', exact: true });
+      const drawer = page.getByRole('dialog', { name: 'Ask the Guide' });
+      await ask.click();
+      await drawer.getByText(/Your workers and their state/).waitFor();
+      assert.equal(
+        await drawer.getByRole('link', { name: 'Read the full screen guide' }).getAttribute('href'),
+        '#/docs/skidbladnir-screens#worker-fleet',
+      );
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'detached' });
 
       if (!aws) {
         await page.getByText('No workers yet').waitFor();
@@ -134,6 +144,24 @@ try {
       await submit.click();
       await page.getByRole('heading', { name: 'Synthetic browser test', exact: true }).waitFor();
       assert.match(page.url(), /#\/fleet\/(sim|aws)-/);
+      await ask.click();
+      await drawer.getByText(/One worker, next to the list/).waitFor();
+      assert.equal(
+        await drawer.getByRole('link', { name: 'Read the full screen guide' }).getAttribute('href'),
+        '#/docs/skidbladnir-screens#worker-detail',
+      );
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'detached' });
+      await page.evaluate(() => {
+        document.addEventListener('focusin', function closeOnFocus(event) {
+          if (!event.target.matches('[role="dialog"] button[aria-label="Close"]')) return;
+          document.removeEventListener('focusin', closeOnFocus);
+          event.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        });
+      });
+      await ask.click();
+      await drawer.waitFor({ state: 'detached' });
+      await ask.waitFor({ state: 'visible' });
       // On a phone the open worker comes first: the fleet metrics and mode notice step aside.
       await page.setViewportSize({ width: 390, height: 844 });
       assert.equal(await page.getByText('Active workers', { exact: true }).isVisible(), false);
@@ -204,8 +232,6 @@ try {
       if (!aws) {
         // Ask opens a drawer that hands over to Sindri's Overview (its Guide); project IDs are per app.
         await page.getByRole('button', { name: 'Ask', exact: true }).click();
-        const drawer = page.getByRole('dialog', { name: 'Ask the Guide' });
-        await drawer.getByText('Skidbladnir has no Sindri token', { exact: false }).waitFor();
         assert.equal(
           await drawer.getByRole('link', { name: 'Open the Guide in Sindri' }).getAttribute('href'),
           'http://127.0.0.1:14310/#/overview',

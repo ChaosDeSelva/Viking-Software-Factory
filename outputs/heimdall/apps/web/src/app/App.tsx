@@ -1,6 +1,7 @@
 // Heimdall's frame: sign-in, the snapshot stream, the selected project (in the URL), the shared
 // AppShell (project tabs on top, global pages and status at the bottom), the inspector drawer,
 // the command dialog, the Guide drawer, the jump palette and the shortcuts dialog.
+import screenGuides from "@factory/docs/screen-guides.json";
 import { screenHref } from "@factory/docs";
 import {
   AppShell,
@@ -10,6 +11,7 @@ import {
   Dialog,
   Drawer,
   GuideChat,
+  Markdown,
   KeyValue,
   useCommandShortcut,
   useToast,
@@ -552,6 +554,8 @@ export function App() {
     "autonomy-all": () => <AutonomyAllPage />,
     docs: () => <DocsPage slug={route.sub} />,
   };
+  const guideHref = screenHref("heimdall", page) ?? "/docs";
+  const introductions: Readonly<Record<string, string>> = screenGuides;
   const guideContext = {
     app: "heimdall" as const,
     screen: page,
@@ -645,9 +649,7 @@ export function App() {
           ),
         }}
         globalLinks={globalLinks}
-        docsHref={
-          screenHref("heimdall", page === "docs" ? "overview" : page) ?? "/docs"
-        }
+        docsHref={guideHref}
         onAsk={() => setAskOpen(true)}
         onShortcuts={() => setShortcutsOpen(true)}
         onSignOut={() =>
@@ -728,8 +730,9 @@ export function App() {
         title="Ask the guide"
         description="Answers from the docs and this project's state. The guide never makes changes; it tells you where to act."
       >
+        {introductions[guideHref] && <Markdown source={introductions[guideHref]} />}
         <GuideChat
-          title="Guide"
+          title="Ask a question"
           ask={askGuide}
           context={guideContext}
           suggestions={guideSuggestions(scope)}

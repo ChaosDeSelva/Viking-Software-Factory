@@ -47,6 +47,12 @@ describe("createFactoryDocs: search", () => {
     expect(docs.search("How do I delete project data?")[0]!.slug).toMatch(/delete/);
   });
 
+  it("retrieves the operator's QA checklist from the docs bundled with the Guide", () => {
+    const [section] = docs.search("Check what QA tested");
+    expect(section?.slug).toBe("operator-guide#check-what-qa-tested");
+    expect(section?.text).toContain("commit");
+  });
+
   it("returns nothing for an empty or stop-word query, and unique slugs otherwise", () => {
     expect(docs.search("")).toEqual([]);
     expect(docs.search("what is the")).toEqual([]);

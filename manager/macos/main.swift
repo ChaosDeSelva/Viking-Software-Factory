@@ -79,6 +79,7 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
     private var codes: [String: String] = [:]
     private var copyTitles: [String: String] = [:]
     private var moreRowRef: NSView!
+    private static let automaticUpdatesKey = "AutomaticallyCheckForUpdates"
     private var updateTimer: Timer?
     private var stateKnown = false
     private var statusError: String?
@@ -100,6 +101,7 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
     private var recoverButton: NSButton!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UserDefaults.standard.register(defaults: [Self.automaticUpdatesKey: true])
         installEditMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.title = "V"
@@ -158,6 +160,7 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         view.addItem(withTitle: "Back", action: #selector(FactoryWindowController.factoryBack(_:)), keyEquivalent: "[")
         view.addItem(withTitle: "Forward", action: #selector(FactoryWindowController.factoryForward(_:)), keyEquivalent: "]")
         view.addItem(withTitle: "Reload Page", action: #selector(FactoryWindowController.factoryReload(_:)), keyEquivalent: "r")
+        view.addItem(withTitle: "Page Guide", action: #selector(FactoryWindowController.togglePageGuide(_:)), keyEquivalent: "?")
         view.addItem(withTitle: "Copy Page Address", action: #selector(FactoryWindowController.copyPageAddress(_:)), keyEquivalent: "l")
         view.addItem(withTitle: "Open Page in Browser", action: #selector(FactoryWindowController.openPageInBrowser(_:)), keyEquivalent: "O")
         viewItem.submenu = view
@@ -256,7 +259,10 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         channelControl.target = self; channelControl.action = #selector(channelChanged(_:))
         channelControl.toolTip = "Which releases Check for updates offers: Preview gets new versions first, Stable only tested ones."
         controls.append(channelControl)
-        _ = section("Updates", "New versions keep your projects and history; each update is backed up first.", [row([check, installUpdateButton]), row([undoButton, recoverButton]), row([fromFile, channelControl])], in: more)
+        let automatic = NSButton(checkboxWithTitle: "Check for updates automatically", target: self, action: #selector(changeAutomaticUpdates(_:)))
+        automatic.state = UserDefaults.standard.bool(forKey: Self.automaticUpdatesKey) ? .on : .off
+        automatic.toolTip = "Let the companion check GitHub for signed releases in the background."
+        _ = section("Updates", "New versions keep your projects and history; each update is backed up first.", [row([check, installUpdateButton]), row([undoButton, recoverButton]), row([fromFile, channelControl]), automatic], in: more)
 
         let signIn = button("Agent sign-in help", #selector(signInHelp), tip: "How to sign Codex and Claude Code in, if Check health says they are not.")
         let logs = button("View logs", #selector(logs), tip: "Shows the factory services' recent log output.")
@@ -294,15 +300,25 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
     /// Enables what can work now; a disabled control's tooltip says why.
     private func applyState() {
         let s = state
-        if stateKnown { factoryWindowController?.apply(s, busy: busy) }
-        dot.textColor = s.colour
-        menuStatus.title = s.headline
+        if stateKnown {
+            factoryWindowController?.apply(s, busy: busy)
+        } else if let statusError {
+            factoryWindowController?.statusFailed(statusError)
+        }
+        let statusText = stateKnown ? s.headline : (statusError == nil ? "Checking the factory…" : "Status unavailable · run Check health")
+        dot.textColor = stateKnown ? s.colour : .secondaryLabelColor
+        menuStatus.title = statusText
         statusItem.button?.title = updateAvailable ? "V •" : "V"
-        statusItem.button?.toolTip = "Viking Factory: " + s.headline
+        statusItem.button?.toolTip = "Viking Factory: " + statusText
         // While an action runs its "Working…" text stays; a background refresh must not replace it.
         guard !busy else { return }
-        headline.stringValue = s.headline
+        headline.stringValue = statusText
+        headline.toolTip = statusError
         controls.forEach { $0.isEnabled = true }
+        guard stateKnown else {
+            [startStop, codesButton, workersButton, openWorkersButton, installUpdateButton, undoButton, recoverButton].forEach { $0?.isEnabled = false }
+            return
+        }
 
         startStop.title = s.running ? "Stop factory" : "Start factory"
         startStop.toolTip = s.running
@@ -354,8 +370,9 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
                 self.state = next; self.stateKnown = true; self.statusError = nil
             } else {
                 let error = value?["error"] as? String ?? message.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.stateKnown = false
+                self.codesRow.isHidden = true; self.codes = [:]
                 self.statusError = error.isEmpty ? "The manager did not answer." : error
-                self.factoryWindowController?.statusFailed(self.statusError!)
             }
             self.applyState()
         }
@@ -476,8 +493,13 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         let selected = boxes.filter { $0.state == .on }.compactMap { $0.identifier?.rawValue }
         act(["install", chosen.path] + selected, working: "Installing…")
     }
+    @objc private func changeAutomaticUpdates(_ sender: NSButton) {
+        UserDefaults.standard.set(sender.state == .on, forKey: Self.automaticUpdatesKey)
+        if sender.state == .on { backgroundUpdateCheck() }
+    }
+
     private func backgroundUpdateCheck() {
-        guard !busy else { return }
+        guard !busy, UserDefaults.standard.bool(forKey: Self.automaticUpdatesKey) else { return }
         execute(["update", "check"]) { ok, value, _ in
             if ok, let value { self.updateAvailable = value["available"] as? Bool == true && value["installable"] as? Bool == true }
             self.applyState()

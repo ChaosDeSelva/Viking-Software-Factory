@@ -21,6 +21,8 @@ fn listen_core(stub: &Stub, ports: [u16; 4]) {
         &format!("{} {} {}", ports[0], ports[1], ports[2]),
     );
     stub.flag("health-ok", true);
+    stub.write("heimdall-url", &format!("http://127.0.0.1:{}/", ports[2]));
+    stub.write("heimdall-page", "<html><title>Heimdall</title></html>");
 }
 
 #[test]
@@ -345,6 +347,29 @@ fn services_start_report_and_stop_through_launchd_with_escaped_plists() {
     fs::write(home.join("data/mimir/auth-token"), "t").unwrap();
     stub.write("missions.json", r#"{"missions":[]}"#);
     ok(&stub, &home, &["stop"]);
+}
+
+#[test]
+fn core_health_requires_the_heimdall_dashboard() {
+    let stub = Stub::new();
+    let t = tempfile::tempdir().unwrap();
+    let (home, ports) = managed(&stub, t.path());
+    install(&stub, &home, t.path(), "0.2.0");
+    listen_core(&stub, ports);
+    ok(&stub, &home, &["start"]);
+
+    stub.flag("heimdall-page", false);
+    let unavailable = ok(&stub, &home, &["status"]);
+    assert!(stub.calls().lines().any(|line| {
+        line.contains("--noproxy 127.0.0.1")
+            && line.ends_with(&format!("http://127.0.0.1:{}/", ports[2]))
+    }));
+    assert_eq!(unavailable["ports"]["heimdall"], true);
+    assert_eq!(unavailable["core_healthy"], false);
+    stub.write("heimdall-page", "<html><title>Maintenance</title></html>");
+    assert_eq!(ok(&stub, &home, &["status"])["core_healthy"], false);
+    stub.write("heimdall-page", "<html><title>Heimdall</title></html>");
+    assert_eq!(ok(&stub, &home, &["status"])["core_healthy"], true);
 }
 
 #[test]
