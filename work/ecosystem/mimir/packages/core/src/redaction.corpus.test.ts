@@ -85,6 +85,15 @@ describe("redaction: audit H3 corpus", () => {
     });
   }
 
+  it.each(["sample-pass", "service-sample-pass"])(
+    "masks a password repeated in URL username %s",
+    (user) => {
+      const out = redact(`postgres://${user}:sample-pass@db.example/test`);
+      expect(out.text).toBe("postgres://:[REDACTED:url_credentials]@db.example/test");
+      expect(redact(out.text)).toEqual({ text: out.text, redacted: false, hits: 0 });
+    },
+  );
+
   it("masks a truncated private key to the end of the text", () => {
     const out = redact("log:\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nabcdef");
     expect(out.text).toBe("log:\n[REDACTED:private_key]");

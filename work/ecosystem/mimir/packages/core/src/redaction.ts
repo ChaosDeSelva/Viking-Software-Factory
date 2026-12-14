@@ -78,12 +78,15 @@ const BUILTIN_RULES: readonly Rule[] = [
     replace: whole("private_key"),
   },
   {
-    // Credentials in URL userinfo (`scheme://user:pass@host`): keep the shape, mask the password.
+    // Keep a URL username only if it cannot reveal the password.
     kind: "url_credentials",
     requiredLiteral: "://",
-    pattern: /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^/\s:@]{0,256}:)([^/\s@]{1,512})(@)/gi,
-    replace: (_m, [prefix = "", secret = "", at = ""]) =>
-      secret.startsWith(MARKER_PREFIX) ? undefined : prefix + marker("url_credentials") + at,
+    pattern: /\b([a-z][a-z0-9+.-]{0,31}:\/\/)([^/\s:@]{0,256}):([^/\s@]{1,512})@/gi,
+    replace: (_m, [scheme = "", user = "", secret = ""]) => {
+      if (secret.startsWith(MARKER_PREFIX)) return undefined;
+      const safeUser = user.includes(secret) ? "" : user;
+      return scheme + safeUser + ":" + marker("url_credentials") + "@";
+    },
   },
   {
     // Percent-encoded colon in userinfo (`https://user%3Apass@host`): mask the whole userinfo.
