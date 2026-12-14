@@ -54,6 +54,45 @@ describe("executions without Mimir", () => {
 });
 
 describe("executions with a fake Mimir", () => {
+  it("submits Claude-only crews for an approved pinned plan and shows the policy on the run", async () => {
+    const flow = (f = await startMimirFlow());
+    const settings = new SettingsStore(flow.h.db, () => new Date());
+    settings.put({
+      ...settings.get(),
+      workerAgent: "codex",
+      reviewerAgent: "codex",
+      fallbackAgent: true,
+    });
+    const original = await approvedPlan(flow, await approvedSpec(flow));
+    const revised = await flow.h.call({
+      method: "POST",
+      url: `/v1/plans/${original.id}/revise`,
+      payload: { workerPolicy: "claude-only" },
+    });
+    const id = revised.json().plan.id as string;
+    expect((await create(flow, id)).statusCode).toBe(409);
+    expect(
+      (await flow.h.call({ method: "POST", url: `/v1/plans/${id}/submit`, payload: {} }))
+        .statusCode,
+    ).toBe(200);
+    const approved = await flow.h.call({
+      method: "POST",
+      url: `/v1/plans/${id}/approve`,
+      payload: {},
+      headers: await flow.h.approvalHeaders(),
+    });
+    expect(approved.statusCode).toBe(200);
+    const res = await create(flow, id);
+    expect(res.statusCode).toBe(201);
+    const detail = await getExec(flow, res.json().execution.id);
+    expect(detail.plan.workerPolicy).toBe("claude-only");
+    const crews = flow.fake.requests.filter((r) => r.method === "POST" && r.path === "/v1/crews");
+    expect(crews.length).toBeGreaterThanOrEqual(3);
+    for (const crew of crews) {
+      expect(crew.body).toMatchObject({ members: [{ agentKind: "claude" }] });
+    }
+  });
+
   it("runs an approved plan, surfaces a gated action and continues after a human approval", async () => {
     const flow = (f = await startMimirFlow({
       "implement-frontend": [{ kind: "approval", action: "fs.write", reason: "write export.ts" }],

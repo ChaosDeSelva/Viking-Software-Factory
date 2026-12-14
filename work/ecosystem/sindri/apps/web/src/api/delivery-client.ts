@@ -12,6 +12,7 @@ import type {
   Plan,
   PlanTask,
   PlanVersion,
+  WorkerPolicy,
   PrDelivery,
   RepoSignals,
   ReviewsInbox,
@@ -78,8 +79,10 @@ export function deliveryMethods(call: Call, send: Send) {
           opts.acknowledgeUntrusted ? { acknowledgeUntrusted: true } : {},
         )
       ).plan,
-    revisePlan: async (id: string, tasks: PlanTask[]) =>
-      (await call<{ plan: Plan }>("POST", `/v1/plans/${enc(id)}/revise`, { tasks })).plan,
+    revisePlan: async (
+      id: string,
+      patch: { tasks: PlanTask[]; workerPolicy?: WorkerPolicy } | { workerPolicy: WorkerPolicy },
+    ) => (await call<{ plan: Plan }>("POST", `/v1/plans/${enc(id)}/revise`, patch)).plan,
 
     listHarnesses: () =>
       call<{ source: HarnessSource; harnesses: HarnessSummary[] }>("GET", "/v1/harnesses"),

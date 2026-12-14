@@ -42,15 +42,37 @@ describe("PlansScreen", () => {
     await userEvent.clear(tokens);
     await userEvent.type(tokens, "500000");
     await userEvent.click(screen.getByRole("button", { name: "Save budgets as new draft" }));
-    expect(api.revisePlan).toHaveBeenCalledWith(
-      "pl1",
-      expect.arrayContaining([
+    expect(api.revisePlan).toHaveBeenCalledWith("pl1", {
+      tasks: expect.arrayContaining([
         expect.objectContaining({
           id: "implement-frontend",
           budget: expect.objectContaining({ tokens: 500000 }),
         }),
       ]),
-    );
+    });
+  });
+
+  it("pins workers by creating a new draft from an approved plan and requires review again", async () => {
+    const approved = plan({ status: "approved" });
+    const next = plan({ id: "pl2", version: 2, status: "draft", workerPolicy: "claude-only" });
+    const api = mockApi({
+      listPlans: [approved],
+      listSpecs: [],
+      getPlan: (id: string) => Promise.resolve(detail(id === next.id ? next : approved)),
+      dryRunPlan: dry,
+      revisePlan: next,
+    });
+    renderWithStore(ui, api, { planId: approved.id });
+    expect(await screen.findByText("Factory settings")).toBeTruthy();
+    await openTab(/^Workers$/);
+    const policy = screen.getByRole("combobox", { name: "Worker policy for this plan" });
+    await userEvent.selectOptions(policy, "claude-only");
+    await userEvent.click(screen.getByRole("button", { name: "Save worker policy as new draft" }));
+    expect(api.revisePlan).toHaveBeenCalledWith(approved.id, { workerPolicy: "claude-only" });
+    await screen.findByRole("heading", { name: "Plan v2" });
+    expect(await screen.findByRole("button", { name: "Submit for review" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Execute plan" })).toBeNull();
+    expect(screen.getByText("Claude only", { selector: "dd" })).toBeTruthy();
   });
 
   it("asks for a project first", () => {
@@ -252,7 +274,9 @@ describe("PlansScreen", () => {
     await userEvent.type(tokens, "2000");
     expect(screen.queryByText("A token limit is required.")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Save budgets as new draft" }));
-    const sent = (api.revisePlan.mock.calls[0] as [string, { id: string; budget: object }[]])[1];
+    const { tasks: sent } = (
+      api.revisePlan.mock.calls[0] as [string, { tasks: { id: string; budget: object }[] }]
+    )[1];
     expect(sent.find((t) => t.id === "implement-frontend")?.budget).toEqual({
       wallClockMinutes: 90,
       tokens: 2000,
@@ -278,6 +302,12 @@ describe("PlansScreen", () => {
     await openTab(/Task budgets/);
     const save = screen.getByRole("button", { name: /^Save budgets as new draft/ });
     expect(save.getAttribute("aria-disabled")).toBe("true");
+    await openTab(/^Workers$/);
+    expect(
+      (screen.getByRole("combobox", { name: "Worker policy for this plan" }) as HTMLSelectElement)
+        .disabled,
+    ).toBe(true);
+    expect(api.revisePlan).not.toHaveBeenCalled();
   });
 
   it.each([

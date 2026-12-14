@@ -17,6 +17,7 @@ import {
 } from "@factory/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client.js";
+import { workerPolicyLabels } from "../api/delivery-types.js";
 import { ApprovalUnlock } from "../components/ApprovalUnlock.js";
 import { GateFailureList } from "../components/ReasonCode.js";
 import type {
@@ -406,6 +407,14 @@ function RunDetail({
                     ),
                   },
                   { label: "Started", value: <Timestamp value={d.execution.createdAt} /> },
+                  ...(plan
+                    ? [
+                        {
+                          label: "Worker policy",
+                          value: workerPolicyLabels[plan.workerPolicy ?? "factory-default"],
+                        },
+                      ]
+                    : []),
                   {
                     label: "Finished",
                     value: d.execution.finishedAt ? (

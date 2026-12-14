@@ -287,10 +287,21 @@ const ROUTES: {
   },
   {
     name: "revisePlan",
-    call: (api) => api.revisePlan("pl 1", []),
+    call: (api) => api.revisePlan("pl 1", { tasks: [] }),
     response: { plan: { id: "pl2" }, versions: [] },
     sends: { method: "POST", url: "/v1/plans/pl%201/revise", body: { tasks: [] } },
     returns: { id: "pl2" },
+  },
+  {
+    name: "revisePlan",
+    call: (api) => api.revisePlan("pl 1", { workerPolicy: "claude-only" }),
+    response: { plan: { id: "pl2", workerPolicy: "claude-only" }, versions: [] },
+    sends: {
+      method: "POST",
+      url: "/v1/plans/pl%201/revise",
+      body: { workerPolicy: "claude-only" },
+    },
+    returns: { id: "pl2", workerPolicy: "claude-only" },
   },
   {
     name: "listHarnesses",

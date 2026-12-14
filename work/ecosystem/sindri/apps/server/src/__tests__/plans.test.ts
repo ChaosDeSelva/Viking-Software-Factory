@@ -136,6 +136,28 @@ describe("plans", () => {
     );
   });
 
+  it("versions the worker policy and preserves it across task-only revisions", async () => {
+    const original = await approvedPlan(f, await approvedSpec(f));
+    const revise = (id: string, payload: Record<string, unknown>) =>
+      f.h.call({ method: "POST", url: `/v1/plans/${id}/revise`, payload });
+    expect(original).not.toHaveProperty("workerPolicy");
+    for (const patch of [{}, { workerPolicy: "unknown" }]) {
+      expect((await revise(original.id, patch)).statusCode).toBe(422);
+    }
+    const pinned = await revise(original.id, { workerPolicy: "claude-only" });
+    expect(pinned.statusCode).toBe(201);
+    const second = pinned.json().plan;
+    expect(second).toMatchObject({ status: "draft", version: 2, workerPolicy: "claude-only" });
+    expect(second.tasks).toEqual(original.tasks);
+    const third = (await revise(second.id, { tasks: second.tasks })).json().plan;
+    expect(third.workerPolicy).toBe("claude-only");
+    const fourth = (await revise(third.id, { workerPolicy: "factory-default" })).json().plan;
+    expect(fourth.workerPolicy).toBe("factory-default");
+    expect((await f.h.call({ url: `/v1/plans/${second.id}` })).json().plan.workerPolicy).toBe(
+      "claude-only",
+    );
+  });
+
   it("returns 404 for unknown plans", async () => {
     for (const url of ["/v1/plans/x", "/v1/plans/x/dry-run", "/v1/plans/x/versions"])
       expect((await f.h.call({ url })).statusCode).toBe(404);

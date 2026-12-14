@@ -61,6 +61,7 @@ export {
   PLAN_STATUSES,
   PlanSchema,
   PlanTaskSchema,
+  WorkerPolicySchema,
   ROLES,
   TaskIdSchema,
   TaskLessonContextSchema,

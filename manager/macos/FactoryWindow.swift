@@ -207,6 +207,7 @@ final class FactoryWindowController: NSWindowController, NSWindowDelegate, NSToo
             NSApp.setActivationPolicy(.regular)
             NSApp.applicationIconImage = Self.icon
         }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         update()

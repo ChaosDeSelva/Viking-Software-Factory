@@ -59,15 +59,18 @@ describe("RunsScreen", () => {
   });
 
   it("shows task status, a deep link to the Mimir mission and pending approvals", async () => {
+    const detail = executionDetail();
+    detail.plan!.workerPolicy = "claude-only";
     const api = mockApi({
       listExecutions: [summary],
-      getExecution: executionDetail(),
+      getExecution: detail,
       streamExecution: idleStream,
     });
     renderWithStore(ui, api, { executionId: "e1" });
     const link = await screen.findByRole("link", { name: /Open mission msn_1 in Mimir/ });
     expect(link.getAttribute("href")).toBe("http://127.0.0.1:7700/missions/msn_1");
     expect(link.getAttribute("rel")).toMatch(/noreferrer/);
+    expect(screen.getByText("Claude only")).toBeTruthy();
     const table = screen.getByRole("table", { name: "Tasks" });
     expect(table.textContent).toMatch(/implement-frontend.*Blocked/);
     expect(

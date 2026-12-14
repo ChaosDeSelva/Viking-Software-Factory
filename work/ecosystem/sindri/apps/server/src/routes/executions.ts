@@ -72,6 +72,7 @@ export function executionRoutes(
             id: plan.id,
             version: plan.version,
             specId: plan.specId,
+            ...(plan.workerPolicy ? { workerPolicy: plan.workerPolicy } : {}),
             tasks: plan.tasks.map((t) => ({
               id: t.id,
               objective: t.objective,

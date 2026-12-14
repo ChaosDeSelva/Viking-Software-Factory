@@ -3,6 +3,11 @@
 import type { AnyWorkKind, GuidanceUsed, PrReviewReport, ResearchReport } from "./work-types.js";
 
 export type PlanStatus = "draft" | "review" | "approved" | "superseded";
+export type WorkerPolicy = "factory-default" | "claude-only";
+export const workerPolicyLabels: Record<WorkerPolicy, string> = {
+  "factory-default": "Factory settings",
+  "claude-only": "Claude only",
+};
 export type Role =
   "lead" | "implementer" | "reviewer" | "qa" | "investigator" | "security" | "docs";
 
@@ -32,6 +37,7 @@ export interface Plan {
   specVersion: number;
   version: number;
   status: PlanStatus;
+  workerPolicy?: WorkerPolicy;
   tasks: PlanTask[];
   estimates: {
     taskCount: number;
@@ -170,6 +176,7 @@ export interface ExecutionDetail {
     id: string;
     version: number;
     specId: string;
+    workerPolicy?: WorkerPolicy;
     tasks: { id: string; objective: string; role: Role; dependsOn: string[] }[];
   } | null;
   links: {

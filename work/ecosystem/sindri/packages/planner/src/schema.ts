@@ -250,6 +250,8 @@ export const GuidanceSnapshotSchema = z
   })
   .strict();
 
+export const WorkerPolicySchema = z.enum(["factory-default", "claude-only"]);
+
 export const PlanSchema = z.object({
   id: z.string().min(1),
   projectId: z.string().min(1),
@@ -259,6 +261,7 @@ export const PlanSchema = z.object({
   version: z.number().int().positive(),
   status: z.enum(PLAN_STATUSES),
   tasks: z.array(PlanTaskSchema).min(1),
+  workerPolicy: WorkerPolicySchema.optional(),
   estimates: EstimatesSchema,
   /** Set when untrusted planner input (lessons) held an injection; sticky across revisions. */
   untrustedInstructionDetected: z.boolean().optional(),

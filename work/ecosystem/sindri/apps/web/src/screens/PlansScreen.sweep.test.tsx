@@ -79,7 +79,10 @@ describe("PlansScreen navigation and budgets", () => {
     await userEvent.clear(minutes);
     await userEvent.type(minutes, "45");
     await userEvent.click(screen.getByRole("button", { name: "Save budgets as new draft" }));
-    const [, tasks] = api.revisePlan.mock.calls[0] as [string, ReturnType<typeof planTask>[]];
+    const [, { tasks }] = api.revisePlan.mock.calls[0] as [
+      string,
+      { tasks: ReturnType<typeof planTask>[] },
+    ];
     expect(tasks.map((t) => t.budget)).toEqual([
       { wallClockMinutes: 90, tokens: 250000 },
       { wallClockMinutes: 45, tokens: 1000 },

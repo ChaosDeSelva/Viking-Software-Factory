@@ -1,4 +1,4 @@
-import { PlanTaskSchema, type Plan } from "@sindri/planner";
+import { PlanTaskSchema, WorkerPolicySchema, type Plan } from "@sindri/planner";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ApprovalAuthority } from "../approval.js";
@@ -13,7 +13,14 @@ const Propose = z.strictObject({ specId: z.string().min(1).max(200) });
  * flagged instructions needs `acknowledgeUntrusted: true`, as a flagged spec does.
  */
 const Approve = z.strictObject({ acknowledgeUntrusted: z.boolean().optional() });
-const Revise = z.strictObject({ tasks: z.array(PlanTaskSchema).min(1).max(200) });
+const Revise = z
+  .strictObject({
+    tasks: z.array(PlanTaskSchema).min(1).max(200).optional(),
+    workerPolicy: WorkerPolicySchema.optional(),
+  })
+  .refine((patch) => patch.tasks !== undefined || patch.workerPolicy !== undefined, {
+    message: "Choose a worker policy or provide revised tasks",
+  });
 const ListQuery = z.object({
   projectId: z.string().min(1).optional(),
   specId: z.string().min(1).optional(),
@@ -152,7 +159,11 @@ export function planRoutes(
     const plan = requirePlan(req.params.id);
     const body = parseBody(Revise, req.body);
     const { service } = harnessesFor(plan.projectId);
-    const revised = await f.planner.revise(plan.id, { tasks: body.tasks }, { harnesses: service });
+    const revised = await f.planner.revise(
+      plan.id,
+      { tasks: body.tasks ?? plan.tasks, workerPolicy: body.workerPolicy },
+      { harnesses: service },
+    );
     return reply.code(201).send({ plan: revised, versions: versions(revised) });
   });
 }

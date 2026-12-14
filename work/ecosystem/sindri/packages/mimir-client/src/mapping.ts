@@ -536,6 +536,11 @@ function instructionFor(
   return lines.join("\n");
 }
 
+function workerFor(plan: Plan, task: PlanTask, resolve?: AgentKindResolver): string {
+  if (plan.workerPolicy === "claude-only") return "claude";
+  return resolve?.(task.harnessId, task.role, plan.work?.kind) ?? DEFAULT_AGENT_KIND;
+}
+
 /**
  * The brief and mode of one plan task, as `mapPlan` builds them (for a task created later, such
  * as a gate repair, that must keep the original's contract). Null for an unknown task id.
@@ -547,7 +552,7 @@ export function taskContract(
 ): { brief: string; mode?: TaskMode } | null {
   const task = plan.tasks.find((t) => t.id === taskId);
   if (!task) return null;
-  const agentKind = (options.agentKindFor ?? (() => DEFAULT_AGENT_KIND))(task.harnessId, task.role);
+  const agentKind = workerFor(plan, task, options.agentKindFor);
   const mode = modeFor(plan, task, { localOnly: options.localOnly ?? false });
   return {
     brief: instructionFor(task, agentKind, options.acceptanceCriteria, plan),
@@ -565,7 +570,6 @@ export function mapPlan(plan: Plan, options: MapPlanOptions = {}): MappedPlan {
   const localOnly = options.localOnly ?? false;
   if (localOnly && needsWeb(plan))
     throw new Error(`plan ${plan.id} needs web research, which local-only mode does not allow`);
-  const agentKindFor = options.agentKindFor ?? (() => DEFAULT_AGENT_KIND);
   const concurrency = { ...DEFAULT_CONCURRENCY, ...options.concurrency };
   // A plan from text researches each project in its own task, meant to run side by side: one
   // crew holds them all, so it takes as many at once as there are projects (the fleet's capacity
@@ -588,8 +592,9 @@ export function mapPlan(plan: Plan, options: MapPlanOptions = {}): MappedPlan {
       continue;
     }
     const role = mimirRoleFor(task.role);
-    const agentKind = agentKindFor(task.harnessId, task.role, plan.work?.kind);
-    const fallback = options.fallbackAgentFor?.(agentKind);
+    const agentKind = workerFor(plan, task, options.agentKindFor);
+    const fallback =
+      plan.workerPolicy === "claude-only" ? undefined : options.fallbackAgentFor?.(agentKind);
     crews.set(key, {
       key,
       idempotencyKey: idempotencyKey(plan, `@crew:${key}`, run),
@@ -651,7 +656,7 @@ export function mapPlan(plan: Plan, options: MapPlanOptions = {}): MappedPlan {
       acceptanceCriteria: [...task.acceptanceCriteria],
       brief: instructionFor(
         task,
-        agentKindFor(task.harnessId, task.role, plan.work?.kind),
+        workerFor(plan, task, options.agentKindFor),
         options.acceptanceCriteria,
         plan,
       ),

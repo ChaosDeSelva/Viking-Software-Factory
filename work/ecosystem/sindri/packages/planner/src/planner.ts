@@ -248,6 +248,7 @@ export interface ProposeOptions {
 export interface RevisePatch {
   /** Full replacement task list. */
   tasks: PlanTask[];
+  workerPolicy?: Plan["workerPolicy"];
 }
 
 export interface ReviseOptions {
@@ -422,7 +423,13 @@ interface PlanRow {
 
 type PlanBody = Pick<
   Plan,
-  "tasks" | "estimates" | "untrustedInstructionDetected" | "injectionFindings" | "work" | "guidance"
+  | "tasks"
+  | "workerPolicy"
+  | "estimates"
+  | "untrustedInstructionDetected"
+  | "injectionFindings"
+  | "work"
+  | "guidance"
 >;
 
 const toPlan = (r: PlanRow): Plan => {
@@ -436,6 +443,7 @@ const toPlan = (r: PlanRow): Plan => {
     version: r.version,
     status: r.status,
     tasks: body.tasks,
+    ...(body.workerPolicy ? { workerPolicy: body.workerPolicy } : {}),
     estimates: body.estimates,
     ...(body.untrustedInstructionDetected
       ? {
@@ -1440,6 +1448,7 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
           tasks,
           estimates: estimatePlan(tasks),
           ...flagFor(prev.injectionFindings ?? [], prev.untrustedInstructionDetected),
+          workerPolicy: patch.workerPolicy ?? prev.workerPolicy,
           ...workOf(prev),
         } satisfies PlanBody),
         approved_by: null,

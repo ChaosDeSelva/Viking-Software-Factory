@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { ROLE_DEFAULTS, type PlanTask, type Role } from "@sindri/planner";
-import { CREW_BUDGET_POLICY, crewKey, idempotencyKey, mapPlan, mimirRoleFor } from "./mapping.js";
+import { ROLE_DEFAULTS, ROLES, type PlanTask, type Role } from "@sindri/planner";
+import {
+  CREW_BUDGET_POLICY,
+  crewKey,
+  idempotencyKey,
+  mapPlan,
+  mimirRoleFor,
+  taskContract,
+} from "./mapping.js";
 import { approvedPlan, planTask } from "./testing.js";
 
 describe("plan to Mimir mapping", () => {
@@ -118,6 +125,30 @@ describe("plan to Mimir mapping", () => {
     expect(mapped.crews[1]!.request.members[0]!.agentKind).toBe("claude");
     expect(mapped.crews[2]!.request.members[0]!.agentKind).toBe("codex");
     expect(crewKey(plan.tasks[3]!)).toBe("frontend-react:implementer");
+  });
+
+  it("keeps every pinned crew and repair brief on Claude through reruns", () => {
+    const tasks = ROLES.map((role) => planTask(role, { role }));
+    const pinned = approvedPlan(tasks, { workerPolicy: "claude-only" });
+    const defaults = { agentKindFor: () => "shell", fallbackAgentFor: () => "codex" };
+    for (const run of [1, 2]) {
+      const mapped = mapPlan(pinned, { ...defaults, run });
+      for (const crew of mapped.crews) {
+        expect(crew.request.members.map((member) => member.agentKind)).toEqual(["claude"]);
+      }
+      for (const task of mapped.tasks) {
+        expect(task.brief).toContain(`Role: ${task.planTaskId}`);
+        expect(taskContract(pinned, task.planTaskId, defaults)?.brief).toBe(task.brief);
+      }
+    }
+    for (const plan of [
+      approvedPlan(tasks),
+      approvedPlan(tasks, { workerPolicy: "factory-default" }),
+    ]) {
+      for (const crew of mapPlan(plan, defaults).crews) {
+        expect(crew.request.members.map((member) => member.agentKind)).toEqual(["shell", "codex"]);
+      }
+    }
   });
 
   it("orders tasks so dependencies come first and carries the plan's intent", () => {

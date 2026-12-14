@@ -130,6 +130,11 @@ final class FactoryDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.backgroundUpdateCheck() }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openFactoryWindow()
+        return false
+    }
+
     /// A menu bar app shows no menus, but its main menu still routes Cmd+C, Cmd+A and the rest to the window.
     private func installEditMenu() {
         let main = NSMenu()

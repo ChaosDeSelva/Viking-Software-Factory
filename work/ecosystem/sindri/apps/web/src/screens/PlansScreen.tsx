@@ -13,7 +13,12 @@ import {
 } from "@factory/ui";
 import { useState } from "react";
 import { ApprovalUnlock } from "../components/ApprovalUnlock.js";
-import type { Plan, PlanTask } from "../api/delivery-types.js";
+import {
+  workerPolicyLabels,
+  type Plan,
+  type PlanTask,
+  type WorkerPolicy,
+} from "../api/delivery-types.js";
 import {
   Badge,
   Button,
@@ -396,6 +401,10 @@ function PlanDetail({
                 items={[
                   { label: "Tasks", term: "Task", value: plan.estimates.taskCount },
                   {
+                    label: "Worker policy",
+                    value: workerPolicyLabels[plan.workerPolicy ?? "factory-default"],
+                  },
+                  {
                     label: "Agent time",
                     term: "Task budget",
                     value: `about ${plan.estimates.wallClockMinutes} min`,
@@ -502,6 +511,22 @@ function PlanDetail({
                   ),
                 },
                 {
+                  value: "workers",
+                  label: "Workers",
+                  content: (
+                    <PlanWorkers
+                      key={plan.id}
+                      plan={plan}
+                      latest={latest}
+                      onSaved={(next) => {
+                        dispatch({ type: "plan/open", planId: next.id });
+                        notify(`Saved worker policy as draft plan v${next.version}`);
+                        onChanged();
+                      }}
+                    />
+                  ),
+                },
+                {
                   value: "budgets",
                   label: "Task budgets",
                   content: (
@@ -523,6 +548,74 @@ function PlanDetail({
         );
       }}
     </LoadState>
+  );
+}
+
+function PlanWorkers({
+  plan,
+  latest,
+  onSaved,
+}: {
+  plan: Plan;
+  latest: number;
+  onSaved: (plan: Plan) => void;
+}) {
+  const api = useApi();
+  const report = useReportError();
+  const saved = plan.workerPolicy ?? "factory-default";
+  const [selected, setSelected] = useState<WorkerPolicy>(saved);
+  const [busy, setBusy] = useState(false);
+  const stale = plan.version !== latest;
+  return (
+    <Card
+      title="Execution workers"
+      description="Choose which agents can code, review and test this plan."
+    >
+      <form
+        className="flex flex-col items-start gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy || stale || selected === saved) return;
+          setBusy(true);
+          api
+            .revisePlan(plan.id, { workerPolicy: selected })
+            .then(onSaved, report)
+            .finally(() => setBusy(false));
+        }}
+      >
+        <Field
+          label="Worker policy for this plan"
+          id="plan-workers"
+          hint={
+            selected === "claude-only"
+              ? "Claude handles every task and retry. Automatic provider switching is disabled."
+              : "The factory chooses agents and fallbacks from Settings when the run starts."
+          }
+        >
+          <select
+            id="plan-workers"
+            aria-describedby="plan-workers-hint"
+            className={inputClass}
+            value={selected}
+            disabled={busy || stale}
+            onChange={(e) => setSelected(e.target.value as WorkerPolicy)}
+          >
+            <option value="factory-default">{workerPolicyLabels["factory-default"]}</option>
+            <option value="claude-only">{workerPolicyLabels["claude-only"]}</option>
+          </select>
+        </Field>
+        <Button
+          type="submit"
+          disabled={busy || selected === saved}
+          {...(stale ? { disabledReason: `Only v${latest} can be revised.` } : {})}
+        >
+          Save worker policy as new draft
+        </Button>
+        <p className="text-sm text-muted">
+          Submit the new draft for review and approve it before starting a run.
+        </p>
+      </form>
+    </Card>
   );
 }
 
@@ -561,7 +654,7 @@ function PlanBudgets({
           if (tasks.some((t) => t.budget.tokens === undefined)) return;
           setBusy(true);
           api
-            .revisePlan(plan.id, tasks)
+            .revisePlan(plan.id, { tasks })
             .then(onSaved, report)
             .finally(() => setBusy(false));
         }}
