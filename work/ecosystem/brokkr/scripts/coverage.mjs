@@ -13,11 +13,18 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const config = JSON.parse(readFileSync(join(root, "scripts/coverage-config.json"), "utf8"));
 const outRoot = join(root, "coverage");
 const only = process.argv.slice(2);
+const packages = Object.entries(config.packages);
+const matches = (dir, name) => dir === name || dir.endsWith(`/${name}`);
+const unknown = only.filter((name) => !packages.some(([dir]) => matches(dir, name)));
+if (unknown.length) {
+  console.error(`Unknown coverage package: ${unknown.join(", ")}`);
+  process.exit(1);
+}
 const rows = [];
 let failed = false;
 
-for (const [dir, entry] of Object.entries(config.packages)) {
-  if (only.length && !only.some((o) => dir.endsWith(o))) continue;
+for (const [dir, entry] of packages) {
+  if (only.length && !only.some((name) => matches(dir, name))) continue;
   console.log(`\n=== coverage: ${dir}`);
   const r = spawnSync("pnpm", ["exec", ...coverageArgs(dir, entry, config, outRoot)], {
     cwd: join(root, dir),

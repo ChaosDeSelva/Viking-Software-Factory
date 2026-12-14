@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { openKnowledge } from "./knowledge.js";
 import { openDatabase } from "./db.js";
 import {
+  acceptedDecisionContext,
   decideProjectDecision,
   projectDecisionLog,
   projectDecisionLogSnapshot,
@@ -9,6 +10,48 @@ import {
 } from "./decision-log.js";
 
 describe("project design decisions", () => {
+  it("ranks accepted decisions for the current project and reads historical ADRs", () => {
+    const k = openKnowledge(":memory:");
+    try {
+      const project = k.projects.create({ name: "Clock", repoPath: "/clock" }).id;
+      const other = k.projects.create({ name: "Other", repoPath: "/other" }).id;
+      const legacy = k.decisions.record({
+        projectId: project,
+        title: "Clock format",
+        status: "accepted",
+        approver: "operator",
+        adrMarkdown: "## Context\n\nOffline clients.\n\n## Decision\n\nUse UTC.",
+      });
+      const recent = proposeProjectDecision(
+        k.db,
+        project,
+        {
+          title: "Cache",
+          decision: "Keep one copy.",
+          rationale: "Save space.",
+          source: "README",
+        },
+        "operator",
+      );
+      decideProjectDecision(k.db, project, recent, "accepted", "operator");
+      const unrelated = {
+        title: "Another clock",
+        decision: "Use UTC.",
+        rationale: "Remain offline.",
+        source: "README",
+      };
+      proposeProjectDecision(k.db, project, unrelated, "operator");
+      const foreign = proposeProjectDecision(k.db, other, unrelated, "operator");
+      decideProjectDecision(k.db, other, foreign, "accepted", "operator");
+      expect(acceptedDecisionContext(k.db, project, ["utc", "offline"])).toEqual([
+        { id: legacy.id, title: "Clock format", text: "Use UTC. Offline clients.", score: 2 },
+        { id: recent, title: "Cache", text: "Keep one copy. Save space.", score: 0 },
+      ]);
+    } finally {
+      k.close();
+    }
+  });
+
   it("retains historical ADRs and the dated, stable transition from one accepted rule to its replacement", () => {
     const k = openKnowledge(":memory:", { now: () => new Date("2025-01-01") });
     try {

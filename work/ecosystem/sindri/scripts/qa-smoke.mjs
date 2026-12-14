@@ -456,11 +456,9 @@ async function main() {
     try {
       const page = await (await browser.newContext()).newPage();
       state.page = page;
-      await page.goto(`${state.base}/`);
+      await page.goto(`${state.base}/#/director?project=${state.project.id}`);
       await page.getByLabel("API token").fill(state.token);
       await page.getByRole("button", { name: "Connect" }).click();
-      await page.getByRole("navigation", { name: "Main" }).waitFor({ timeout: 15_000 });
-      await page.goto(`${state.base}/#/director?project=${state.project.id}`);
       await page.getByLabel("Request").fill("Add CSV export to the reports page");
       await page.getByRole("button", { name: "Draft spec" }).click();
       const alert = page.getByRole("alert").filter({ hasText: /provider unavailable/i });

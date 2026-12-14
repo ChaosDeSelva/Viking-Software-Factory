@@ -12,6 +12,7 @@ import {
   editDraft,
   findMarkedReview,
   leakCheck,
+  markerHashOf,
   markReviewPayload,
   parseChangedHunks,
   parsePrReview,
@@ -299,6 +300,8 @@ describe("payload and leak check", () => {
     const built = buildReviewPayload({ verdict: "comment", summary: "Fine.", findings: [] }, HEAD);
     const { payload, payloadSha256, marker } = markReviewPayload(built.payload, "exe_1");
     expect(marker).toBe(`<!-- viking-review:exe_1:${payloadSha256.slice(0, 16)} -->`);
+    expect(markerHashOf(payload.body, "exe_1")).toBe(payloadSha256.slice(0, 16));
+    expect(markerHashOf(payload.body, "exe_other")).toBeNull();
     expect(payload.body).toBe(`Fine.\n\n${marker}`);
     expect(built.texts.some((t) => t.text.includes("viking-review"))).toBe(false);
     expect(markReviewPayload(built.payload, "exe_1").payloadSha256).toBe(payloadSha256);
@@ -384,6 +387,12 @@ describe("drafts", () => {
     );
     expect(v2.version).toBe(2);
     expect(store.latestDraft("exe")).toMatchObject({ version: 2, summary: "b" });
+    const hash = "abcd".repeat(16);
+    store.recordAttempt("exe", "p", { draftVersion: 1, payloadSha256: hash });
+    const retried = store.recordAttempt("exe", "p", { draftVersion: 2, payloadSha256: hash });
+    expect(store.attemptByHash("exe", hash.slice(0, 16))).toEqual(retried);
+    expect(store.attemptByHash("exe", "")).toBeNull();
+    expect(store.attemptByHash("other", hash)).toBeNull();
     const post = {
       executionId: "exe",
       draftVersion: 2,

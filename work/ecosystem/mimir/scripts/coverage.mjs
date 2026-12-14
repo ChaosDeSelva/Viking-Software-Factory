@@ -32,6 +32,7 @@ const PACKAGES = [
   "packages/protocol",
   "packages/herdr-adapter",
   "packages/git",
+  "packages/brokkr-verifier",
   "packages/fake-runtime",
   "packages/sdk",
   "packages/telemetry",
@@ -42,6 +43,11 @@ const PACKAGES = [
 ];
 const onlyArg = process.argv.indexOf("--only");
 const only = onlyArg === -1 ? null : (process.argv[onlyArg + 1] ?? "").split(",");
+const unknown = only?.filter((pkg) => !PACKAGES.includes(pkg));
+if (unknown?.length) {
+  console.error(`Unknown coverage package: ${unknown.join(", ") || "(empty selection)"}`);
+  process.exit(1);
+}
 const selected = only ? PACKAGES.filter((p) => only.includes(p)) : PACKAGES;
 
 // Generated code, tests, fixtures, test support and type-only declaration files are not measured.
