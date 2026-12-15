@@ -9,6 +9,9 @@ use std::{
 use viking_manager::*;
 use zip::{write::SimpleFileOptions as FileOptions, ZipWriter};
 fn bundle(base: &Path, version: &str) -> std::path::PathBuf {
+    bundle_with_node(base, version, b"#!/bin/sh\nprintf '26\\n'\n")
+}
+fn bundle_with_node(base: &Path, version: &str, node: &[u8]) -> std::path::PathBuf {
     let archive = base.join(format!("core-{version}.zip"));
     let mut z = ZipWriter::new(fs::File::create(&archive).unwrap());
     for name in [
@@ -20,12 +23,8 @@ fn bundle(base: &Path, version: &str) -> std::path::PathBuf {
     ] {
         z.start_file(name, FileOptions::default().unix_permissions(0o755))
             .unwrap();
-        z.write_all(if name == "node" {
-            b"#!/bin/sh\nprintf '26\\n'\n"
-        } else {
-            b"// test"
-        })
-        .unwrap();
+        z.write_all(if name == "node" { node } else { b"// test" })
+            .unwrap();
     }
     z.finish().unwrap();
     let m = Manifest {
@@ -129,6 +128,39 @@ fn corrupt_package_never_replaces_current() {
     assert!(m.install(&next, &[]).is_err());
     assert_eq!(m.current().unwrap().unwrap().version, "0.2.0");
     assert!(!m.root.join("releases/0.3.0.staging").exists());
+}
+#[test]
+fn failed_staged_version_probe_preserves_receipts_and_can_be_retried() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let current = m.root.join("current.json");
+    let previous = m.root.join("previous.json");
+    let receipt =
+        json!({"version":"0.2.0", "data_schema":1, "components":["core"], "installed_at":1});
+    write_json(&current, &receipt).unwrap();
+    write_json(&previous, &json!({"receipt": receipt, "backup": "prior"})).unwrap();
+    let saved_current = fs::read(&current).unwrap();
+    let saved_previous = fs::read(&previous).unwrap();
+    let data = m.root.join("data/project.txt");
+    fs::write(&data, "existing").unwrap();
+    let next = bundle_with_node(t.path(), "0.3.0", b"#!/no/such/viking-test-interpreter\n");
+    for _ in 0..2 {
+        let error = m.install(&next, &[]).unwrap_err().to_string();
+        assert!(
+            error.starts_with("Bundled Node version probe failed:"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&current).unwrap(), saved_current);
+        assert_eq!(fs::read(&previous).unwrap(), saved_previous);
+        assert_eq!(fs::read(&data).unwrap(), b"existing");
+        for path in [
+            "releases/0.3.0.staging",
+            "releases/0.3.0",
+            "transaction.json",
+        ] {
+            assert!(!m.root.join(path).exists(), "{path}");
+        }
+    }
 }
 #[test]
 fn refuses_migration_and_unknown_optional() {

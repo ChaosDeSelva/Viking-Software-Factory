@@ -1,4 +1,6 @@
 mod backup;
+#[cfg(test)]
+mod preflight_tests;
 use backup::copy_tree;
 use base64::Engine;
 use fs2::FileExt;
@@ -17,6 +19,13 @@ use std::{
 };
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const REPO: &str = "ChaosDeSelva/Viking-Software-Factory";
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+// macOS can spend tens of minutes validating a newly extracted executable on first launch.
+const STAGED_NODE_VERSION_TIMEOUT: Duration = if cfg!(target_os = "macos") {
+    Duration::from_secs(60 * 60)
+} else {
+    COMMAND_TIMEOUT
+};
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -64,7 +73,7 @@ fn xml(s: &str) -> String {
         .replace('"', "&quot;")
 }
 fn run(c: &mut Command) -> Result<String> {
-    run_bounded(c, Duration::from_secs(30))
+    run_bounded(c, COMMAND_TIMEOUT)
 }
 fn run_bounded(c: &mut Command, timeout: Duration) -> Result<String> {
     let mut stdout = tempfile::tempfile()?;
@@ -382,7 +391,7 @@ impl Manager {
                     .join(&p.archive);
                 extract_zip(&archive, &stage.join(&p.id), &p.sha256)?;
             }
-            preflight(&stage)?;
+            preflight(&stage, STAGED_NODE_VERSION_TIMEOUT)?;
             let receipt = Receipt {
                 version: manifest.version.clone(),
                 data_schema: manifest.data_schema,
@@ -548,7 +557,10 @@ impl Manager {
         if !safe_name(&receipt.version) {
             return Err("Invalid rollback receipt".into());
         }
-        preflight(&self.root.join("releases").join(&receipt.version))?;
+        preflight(
+            &self.root.join("releases").join(&receipt.version),
+            COMMAND_TIMEOUT,
+        )?;
         self.stop()?;
         write_json(
             &self.root.join("transaction.json"),
@@ -630,7 +642,7 @@ impl Manager {
             }
         }
         let dir = self.release()?;
-        preflight(&dir)?;
+        preflight(&dir, COMMAND_TIMEOUT)?;
         let startup_error = tempfile::NamedTempFile::new_in(&self.root)?;
         let mut env = BTreeMap::new();
         for (k, v) in [
@@ -843,7 +855,7 @@ impl Manager {
             checks.push(json!({"name":name,"ok":ok,"action":match name{"codex"=>"Install Codex and run codex login","claude"=>"Install Claude Code and run claude auth login",_=>"Install Git with Apple Command Line Tools"}}));
         }
         if let Ok(dir) = self.release() {
-            checks.push(json!({"name":"managed runtime","ok":preflight(&dir).is_ok(),"action":"Reinstall a verified factory release"}));
+            checks.push(json!({"name":"managed runtime","ok":preflight(&dir, COMMAND_TIMEOUT).is_ok(),"action":"Reinstall a verified factory release"}));
         }
         Ok(
             json!({"checks":checks,"status":self.status()?,"signing":"Public application distribution requires Developer ID signing and notarization"}),
@@ -1137,7 +1149,7 @@ pub fn extract_zip(archive: &Path, dest: &Path, expected: &str) -> Result<()> {
     }
     Ok(())
 }
-fn preflight(dir: &Path) -> Result<()> {
+fn preflight(dir: &Path, node_version_timeout: Duration) -> Result<()> {
     for file in [
         "core/node",
         "core/outputs/local-factory/factory.mjs",
@@ -1149,13 +1161,27 @@ fn preflight(dir: &Path) -> Result<()> {
             return Err(format!("Missing runtime file: {file}").into());
         }
     }
-    let v = run(
-        Command::new(dir.join("core/node")).args(["-p", "process.versions.node.split('.')[0]"])
-    )?;
+    check_node_runtime(&dir.join("core"), node_version_timeout, run_bounded)
+}
+fn check_node_runtime(
+    core: &Path,
+    node_version_timeout: Duration,
+    mut probe: impl FnMut(&mut Command, Duration) -> Result<String>,
+) -> Result<()> {
+    let node = core.join("node");
+    let v = probe(
+        Command::new(&node).args(["-p", "process.versions.node.split('.')[0]"]),
+        node_version_timeout,
+    )
+    .map_err(|e| format!("Bundled Node version probe failed: {e}"))?;
     if v.trim().parse::<u32>()? < 25 {
         return Err("Bundled Node is too old".into());
     }
-    run(Command::new(dir.join("core/node")).current_dir(dir.join("core")).args(["--input-type=module","-e","await import('./work/ecosystem/mimir/apps/server/dist/start.js'); await import('./work/ecosystem/sindri/apps/server/dist/boot.js'); await import('./outputs/heimdall/apps/server/main.mjs');"]))?;
+    probe(
+        Command::new(node).current_dir(core).args(["--input-type=module","-e","await import('./work/ecosystem/mimir/apps/server/dist/start.js'); await import('./work/ecosystem/sindri/apps/server/dist/boot.js'); await import('./outputs/heimdall/apps/server/main.mjs');"]),
+        COMMAND_TIMEOUT,
+    )
+    .map_err(|e| format!("Bundled service imports failed: {e}"))?;
     Ok(())
 }
 fn tree_size(path: &Path) -> Result<u64> {
