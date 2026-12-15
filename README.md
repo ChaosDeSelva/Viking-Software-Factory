@@ -24,6 +24,19 @@ The operator interface is at http://127.0.0.1:4320. Keep terminal access and app
 
 For a first run, clone [hello-factory](https://github.com/ChaosDeSelva/hello-factory): a tiny two-service app with ready-made example tickets. Add it as a project in Sindri, paste a ticket from its `examples/` folder into the Inbox, and follow it to a verified delivery in Heimdall.
 
+## Tell Jarl what to do
+
+Jarl takes a request from Claude Code, Codex or Heimdall and moves it through the factory to a verified patch, asking you when it needs an answer. With a managed installation running, add it to the client you use:
+
+```sh
+claude mcp add --scope user jarl -- "/Applications/Viking Factory.app/Contents/Resources/viking" mcp
+codex mcp add jarl -- "/Applications/Viking Factory.app/Contents/Resources/viking" mcp
+```
+
+The `viking` command is inside the companion app; use your copy's path if the app is not in `/Applications`. For `codex exec`, see [jarl.md](work/ecosystem/sindri/docs/jarl.md#set-up).
+
+Jarl waits for you at every spec and plan approval unless you turn on a grant for the project in Heimdall. With a grant it can approve its own jobs' specs and plans. A grant lasts 30 days and you can revoke it at any time. Jarl never applies a patch, opens a pull request or posts to GitHub. Read [what it does alone, what it asks, and the risk of a grant](work/ecosystem/sindri/docs/jarl.md) before turning one on.
+
 ## Kinds of work
 
 Sindri's Inbox and Heimdall's New work offer three kinds of work:
@@ -46,7 +59,7 @@ Hulder and Bifrost have separate source repositories. The `outputs/hulder-integr
 
 ## Contributing and publishing
 
-Read the individual CONTRIBUTING.md and SECURITY.md files. Preserve service ownership checks, explicit human approvals and verification evidence. See `outputs/release-notes` for the release status and documented boundaries.
+Read the individual CONTRIBUTING.md and SECURITY.md files. Preserve service ownership checks, verification evidence and human approval for everything except the specs and plans an operator has delegated to Jarl. See `outputs/release-notes` for the release status and documented boundaries.
 
 Eight project websites are included in `outputs/github-pages`. The manual Pages workflow publishes that complete directory. Independent projects also contain their own site directories. GitHub repositories and Pages deployments are created by the operator.
 

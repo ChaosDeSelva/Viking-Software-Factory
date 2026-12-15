@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { Store } from "./storage.mjs";
 import { Hub, localUrl, request } from "./connectors.mjs";
-import { commandRoute, commandTimeout, thenRequest } from "./commands.mjs";
+import { JOB_ID, commandRoute, commandTimeout, thenRequest } from "./commands.mjs";
 const hash = (v) => createHash("sha256").update(v).digest("hex");
 // Anything but text can never match; an empty secret is replaced at start-up.
 const equals = (a, b) =>
@@ -46,21 +46,35 @@ const QUERY_PARAMS = {
   status: /^[\w.-]{1,100}$/,
   limit: /^(?:[1-9]\d?|1\d\d|200)$/,
   before: /^[\w:.+-]{1,100}$/,
+  open: /^1$/,
+  after: /^\d{1,15}$/,
 };
+/** "90 seconds", "5 minutes": how long a command was waited for. */
+export const timeoutWords = (ms) =>
+  ms < 120000
+    ? `${Math.round(ms / 1000)} seconds`
+    : `${Math.round(ms / 60000)} minutes`;
+/** Sindri lists up to 500 jobs; the page reads every open one. */
+const JARL_JOBS_PARAMS = {
+  ...QUERY_PARAMS,
+  limit: /^(?:[1-9]\d{0,1}|[1-4]\d\d|500)$/,
+};
+/** The named parameters that are set, checked, as a query string; a malformed one is a 400. */
+function checkedQuery(params, names, patterns = QUERY_PARAMS) {
+  const out = new URLSearchParams();
+  for (const name of names) {
+    const value = params.get(name);
+    if (value === null || value === "") continue;
+    if (!patterns[name].test(value))
+      throw Object.assign(Error(`Invalid ${name}`), { status: 400 });
+    out.set(name, value);
+  }
+  const text = out.toString();
+  return text ? "?" + text : "";
+}
 /** Sindri path for a steward or Feedback Graph read, or null when the path is not one. */
 export function stewardDetail(path, params) {
-  const query = (names) => {
-    const out = new URLSearchParams();
-    for (const name of names) {
-      const value = params.get(name);
-      if (value === null || value === "") continue;
-      if (!QUERY_PARAMS[name].test(value))
-        throw Object.assign(Error(`Invalid ${name}`), { status: 400 });
-      out.set(name, value);
-    }
-    const text = out.toString();
-    return text ? "?" + text : "";
-  };
+  const query = (names) => checkedQuery(params, names);
   if (path === "/api/details/steward/status") return "/v1/steward/status";
   if (path === "/api/details/steward/decisions")
     return (
@@ -78,6 +92,20 @@ export function stewardDetail(path, params) {
   const project = /^\/api\/details\/feedback-graph\/([\w-]{1,200})$/.exec(path);
   if (project) return `/v1/projects/${project[1]}/feedback-graph`;
   return null;
+}
+/** Sindri path for a Jarl read, or null when the path is not one. */
+export function jarlDetail(path, params) {
+  if (path === "/api/details/jarl/jobs")
+    return (
+      "/v1/jarl/jobs" +
+      checkedQuery(params, ["projectId", "open", "limit"], JARL_JOBS_PARAMS)
+    );
+  if (path === "/api/details/jarl/grants") return "/v1/jarl/grants";
+  // Without `waitSeconds`: the page reads again on the next snapshot instead of holding a request.
+  if (path === "/api/details/jarl/updates")
+    return "/v1/jarl/updates" + checkedQuery(params, ["after"]);
+  const job = /^\/api\/details\/jarl\/jobs\/([\w-]{1,20})$/.exec(path);
+  return job && JOB_ID.test(job[1]) ? `/v1/jarl/jobs/${job[1]}` : null;
 }
 /** Sindri path for a skills, project guidance, GitHub status or PR review preview read, or null. */
 export function workDetail(path) {
@@ -638,6 +666,28 @@ export async function startHeimdall(options = {}) {
             200,
             hub.clean(await request(connections.sindri, upstream)),
           );
+        const jarl = jarlDetail(path, url.searchParams);
+        if (jarl) {
+          let answer;
+          try {
+            answer = await request(connections.sindri, jarl);
+          } catch (e) {
+            // These lists always exist where Jarl does; a missing job or project is an ordinary 404.
+            if (
+              e.status === 404 &&
+              !jarl.startsWith("/v1/jarl/jobs/") &&
+              e.message !== "project not found"
+            )
+              throw Object.assign(
+                Error(
+                  "This version of Sindri does not include Jarl. Update Viking Factory to use it.",
+                ),
+                { status: 404, code: "jarl_unavailable" },
+              );
+            throw e;
+          }
+          return json(res, 200, hub.clean(answer));
+        }
       }
       const detail =
         /^\/api\/details\/(specs|plans|intakes|deliveries|questions|local|profile)\/([\w-]+)$/.exec(
@@ -736,7 +786,11 @@ export async function startHeimdall(options = {}) {
             );
         }
         const approval = route.source === "sindri" ? session.approvalSecret : null;
-        if (route.source === "sindri" && !approval)
+        if (
+          route.source === "sindri" &&
+          route.pairing !== false &&
+          !approval
+        )
           throw Object.assign(
             Error(
               "Pair with Sindri in Connections before issuing its controls",
@@ -765,7 +819,7 @@ export async function startHeimdall(options = {}) {
             Error(
               "This command is still waiting for the source. Its outcome will appear here; check the Pipeline before sending again.",
             ),
-            { status: 409 },
+            { status: 409, retryable: true },
           );
         inFlight.add(key);
         const timeoutMs =
@@ -865,6 +919,12 @@ export async function startHeimdall(options = {}) {
             saveSessions();
           }
           const working = e.code === "idempotency_in_progress";
+          // A Sindri older than need IDs refuses the field; the page then decides how to resend.
+          const needUnsupported =
+            c.action === "jarl.message" &&
+            c.body?.needId != null &&
+            e.status === 422 &&
+            JSON.stringify(e.details ?? null).includes('"needId"');
           const final = !unpaired && !working && status < 500;
           // Refusals the page explains from their details: a PR import matching no single project,
           // a document decided meanwhile, a pull request that moved since planning.
@@ -875,7 +935,7 @@ export async function startHeimdall(options = {}) {
           ].includes(e.code);
           const response = {
             message: timedOut
-              ? `The source did not answer within ${Math.round(timeoutMs / 60000) || 1} minute(s). The work may still be running: check the Pipeline before retrying. Sending again with the same details continues this request instead of starting a second one.`
+              ? `The source did not answer within ${timeoutWords(timeoutMs)}. The work may still be running: check the Pipeline before retrying. Sending again with the same details continues this request instead of starting a second one.`
               : working
                 ? "The source is still working on this request. Check the Pipeline, and send again later to collect the result."
                 : unpaired
@@ -886,6 +946,7 @@ export async function startHeimdall(options = {}) {
             confirmed: false,
             ...(final ? {} : { retryable: true }),
             ...(unpaired ? { code: "pairing_required" } : {}),
+            ...(needUnsupported ? { code: "need_id_unsupported" } : {}),
             ...(choose
               ? { code: e.code, details: hub.clean(e.details ?? null) }
               : {}),
@@ -910,7 +971,10 @@ export async function startHeimdall(options = {}) {
       if (res.headersSent) return void res.destroy();
       json(res, e.status ?? 400, {
         message: hub.clean(String(e?.message ?? e)),
-        ...(e?.code === "pairing_required" ? { code: e.code } : {}),
+        ...(["pairing_required", "jarl_unavailable"].includes(e?.code)
+          ? { code: e.code }
+          : {}),
+        ...(e?.retryable ? { retryable: true } : {}),
       });
     }
   });

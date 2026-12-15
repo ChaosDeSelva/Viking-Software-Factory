@@ -1,4 +1,5 @@
-import { attentionRecords } from "./preferences.mjs";
+import { JOB_ID } from "./commands.mjs";
+import { attentionRecords, markListedNeeds } from "./preferences.mjs";
 import { createHash } from "node:crypto";
 import { request as httpRequest } from "node:http";
 
@@ -58,6 +59,26 @@ export function listedWork(row, kind) {
       verdict: w.verdict ?? null,
     };
   return null;
+}
+
+/**
+ * Jarl's open jobs as alerts and counts need them. The request text and conversation stay out of
+ * the snapshot; the Jarl page reads them. Rows without a job ID or project are left out.
+ */
+export function listedJobs(data) {
+  const rows = Array.isArray(data?.jobs) ? data.jobs : [];
+  return rows
+    .filter((j) => JOB_ID.test(j?.id ?? "") && typeof j.projectId === "string")
+    .map((j) => ({
+      id: j.id,
+      projectId: j.projectId,
+      title: String(j.title ?? j.id),
+      status: j.status,
+      links: j.links ?? {},
+      needs: (Array.isArray(j.needs) ? j.needs : [])
+        .filter((n) => typeof n?.id === "string")
+        .map(({ id, kind, text }) => ({ id, kind, text: String(text ?? "") })),
+    }));
 }
 
 export function localUrl(value) {
@@ -264,6 +285,7 @@ export class Hub {
         intakes: [],
         executions: [],
         deliveries: [],
+        jarlJobs: [],
       },
       sources: {},
       generatedAt: null,
@@ -338,6 +360,8 @@ export class Hub {
               this.state.mimir = readMimirSnapshot(
                 await request(c, "/v1/snapshot"),
               );
+              // Snapshots are read between the two sources too: keep each need's alert current.
+              this.state.sindri.jarlJobs = markListedNeeds(this.state);
             } else {
               const { projects } = await request(c, "/v1/projects");
               const next = {
@@ -376,6 +400,14 @@ export class Hub {
               next.contextFiles = (
                 await request(c, "/v1/context-files").catch(() => ({ files: [] }))
               ).files ?? [];
+              // Jarl's open jobs. A Sindri without Jarl answers 404: none. Any other failure keeps
+              // the last list, so a hiccup neither drops alerts nor raises them again.
+              next.jarlJobs = await request(
+                c,
+                "/v1/jarl/jobs?open=1&limit=500",
+              ).then(listedJobs, (e) =>
+                e.status === 404 ? [] : (this.state.sindri.jarlJobs ?? []),
+              );
               // Execution details carry authoritative task mappings, gates, and escalations.
               next.executions = await Promise.all(
                 next.executions.map((e) =>
@@ -383,6 +415,8 @@ export class Hub {
                 ),
               );
               this.annotateWork(next);
+              // Marked before it is shown, so no snapshot counts a need twice.
+              next.jarlJobs = markListedNeeds({ ...this.state, sindri: next });
               this.state.sindri = next;
               for (const { execution: e } of next.executions)
                 this.stream(
@@ -419,6 +453,7 @@ export class Hub {
         }),
       );
       if (this.stopped) return;
+      this.state.sindri.jarlJobs = markListedNeeds(this.state);
       this.store.updateNotifications(
         attentionRecords(this.state).map(this.clean),
       );

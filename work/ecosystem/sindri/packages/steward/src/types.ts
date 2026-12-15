@@ -11,6 +11,12 @@ export type DecisionType = (typeof DECISION_TYPES)[number];
 /** Types whose acceptance performs a human approval (needs the approval factor). */
 export const APPROVAL_TYPES: ReadonlySet<DecisionType> = new Set(["spec.approve", "plan.approve"]);
 
+/**
+ * What an approval recommendation may rest on besides its subject: everything the steward learned,
+ * or only guidance a person accepted with the approval factor.
+ */
+export type ApprovalInputs = "all" | "accepted_guidance";
+
 export const MODES = ["off", "recommend", "auto"] as const;
 export type Mode = (typeof MODES)[number];
 

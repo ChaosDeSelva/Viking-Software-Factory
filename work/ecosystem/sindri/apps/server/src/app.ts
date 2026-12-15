@@ -15,6 +15,12 @@ import { guidanceRoutes } from "./routes/guidance.js";
 import { harnessRoutes } from "./routes/harnesses.js";
 import { intakeRoutes } from "./routes/intakes.js";
 import { contextFileRoutes } from "./routes/context-files.js";
+import {
+  hasJarlGrant,
+  jarlRoutes,
+  type JarlServer,
+  type JarlServerOptions,
+} from "./routes/jarl.js";
 import { knowledgeRoutes } from "./routes/knowledge.js";
 import { planRoutes } from "./routes/plans.js";
 import { prReviewRoutes } from "./routes/pr-reviews.js";
@@ -54,6 +60,8 @@ export interface BuildServerOptions extends ServiceOptions, FactoryOptions {
   approval?: ApprovalOptions;
   /** The steward loop (docs/steward.md). */
   steward?: StewardServerOptions;
+  /** Jarl, the bot that runs jobs through the factory (docs/jarl.md). */
+  jarl?: JarlServerOptions;
   /** Docs the read-only Guide answers from. Default: none, and it says so; `startServer` passes `@factory/docs`. */
   docs?: DocsSource;
 }
@@ -166,6 +174,13 @@ export function buildServer(opts: BuildServerOptions): FastifyInstance {
     const key = Array.isArray(raw) ? raw[0] : raw;
     if (!key || key.length > 200)
       throw new ApiError(422, "idempotency_key_required", "an Idempotency-Key header is required");
+    // Jarl stores what its steps did under these keys, and they are easy to guess.
+    if (/^\s*jarl:/i.test(key))
+      throw new ApiError(
+        422,
+        "idempotency_key_required",
+        'Idempotency-Keys that start with "jarl:" are reserved; use another one',
+      );
     // A redacted receipt keeps only the key hash, a request hash and the status (review I3).
     const redacted = config?.[REDACTED_RECEIPT] === true;
     const storeKey = redacted ? receiptKey(key) : key;
@@ -248,7 +263,7 @@ export function buildServer(opts: BuildServerOptions): FastifyInstance {
   intakeRoutes(app, services);
   contextFileRoutes(app, services);
   specRoutes(app, services, approvals);
-  knowledgeRoutes(app, services);
+  knowledgeRoutes(app, services, approvals);
   guidanceRoutes(app, services);
   feedbackGraphRoutes(app, services);
   const factory = createFactory(
@@ -259,14 +274,23 @@ export function buildServer(opts: BuildServerOptions): FastifyInstance {
     },
     services,
   );
-  // Before the execution routes, so its preClose stops the loop before the hub closes.
-  stewardRoutes(app, services, factory, approvals, {
-    ...opts.steward,
+  const loop = {
     authToken: opts.authToken,
     now: opts.now ?? (() => new Date()),
     ...(opts.resumeOnReady !== undefined ? { resumeOnReady: opts.resumeOnReady } : {}),
     fixedProvider: opts.providerFactory !== undefined || opts.director !== undefined,
+  };
+  // Both before the execution routes, so their preClose stops the loops before the hub closes.
+  // Jarl stops first: once the Steward has stopped, Jarl would read its silence as an answer.
+  const jarl: { server?: JarlServer } = {};
+  app.addHook("preClose", async () => jarl.server?.close());
+  const steward = stewardRoutes(app, services, factory, approvals, {
+    ...opts.steward,
+    ...loop,
+    // Where Jarl may accept an approval, nothing a bearer holder can write may sway it.
+    approvalInputs: (projectId) => (hasJarlGrant(app, projectId) ? "accepted_guidance" : "all"),
   });
+  jarl.server = jarlRoutes(app, services, factory, approvals, steward, { ...opts.jarl, ...loop });
   planRoutes(app, services, factory, approvals);
   harnessRoutes(app, services, factory);
   guideRoutes(app, services, factory, {
@@ -285,10 +309,12 @@ export function buildServer(opts: BuildServerOptions): FastifyInstance {
   settingsRoutes(app, services, {
     approvals,
     beforePurge: async (projectId) => {
+      await jarl.server?.beforePurge(projectId);
       const t = deliveryPurgeTargets(services.db, projectId);
       await factory.hub.stop(t.executionIds);
       await factory.hub.cancelMissions(t.missionIds, "project data deleted in Sindri");
     },
+    afterPurge: (projectId) => jarl.server?.afterPurge(projectId),
     afterChange: () => factory.settingsChanged(),
     removeReviewMirror: (projectId) => factory.reviewMirror.remove(projectId),
     version: opts.version ?? SERVER_VERSION,

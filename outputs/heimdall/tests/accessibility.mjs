@@ -7,11 +7,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startHeimdall } from "../apps/server/main.mjs";
-import { fixture, installWorkKinds } from "./fixture.mjs";
+import { fixture, installJarl, installWorkKinds } from "./fixture.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "heimdall-accessibility-"));
 const source = await fixture();
 installWorkKinds(source);
+installJarl(source);
 const app = await startHeimdall({ env: {
   HEIMDALL_PORT: "0", HEIMDALL_DATA_DIR: dir, HEIMDALL_TOKEN: "test-components",
   MIMIR_URL: source.url, MIMIR_TOKEN: "fixture-token",
@@ -33,6 +34,7 @@ const PAGES = [
   ["/quality", "Quality & approvals"],
   ["/documents", "Documents"],
   ["/autonomy", "Autonomy"],
+  ["/jarl", "Jarl"],
   ["/new-work", "New work"],
   ["/in-progress", "In progress"],
   ["/notifications", "Notifications"],
@@ -124,6 +126,36 @@ const WORK_STATES = [
     await spec.getByText("This is a revision", { exact: true }).waitFor();
     await spec.getByRole("button", { name: "Approve, plan and start" }).waitFor();
   }],
+  ["Jarl: a job with a question", async () => {
+    await page.goto(app.url + "/jarl?project=prj_demo&job=J-12");
+    const job = page.getByRole("group", { name: "Job J-12" });
+    await job.getByLabel("Your answer").waitFor();
+    await job.getByRole("log").getByText(/I need one answer/).waitFor();
+    await job.getByText(/confidence 86%/).waitFor();
+  }],
+  ["Jarl: delivered with failed gates", async () => {
+    await page.goto(app.url + "/jarl?project=prj_demo&job=J-7");
+    const job = page.getByRole("group", { name: "Job J-7" });
+    await job.getByText(/gates failed on 1 of 3 checked tasks/).waitFor();
+    await job.getByRole("img", { name: "Status: Delivered, gates failed" }).waitFor();
+    await job.getByRole("link", { name: "Gate results" }).waitFor();
+  }],
+  // A title without spaces wraps too.
+  ["Jarl: a job with a long unbroken title", async () => {
+    const long = { ...source.jarl.jobs.find((j) => j.id === "J-8"), id: "J-99", title: "Move" + "PdfRenderer".repeat(7) + "Now" };
+    if (!source.jarl.jobs.some((j) => j.id === "J-99")) source.jarl.jobs.push(long);
+    await page.goto(app.url + "/jarl?project=prj_demo&job=J-99");
+    await page.getByRole("group", { name: "Job J-99" }).waitFor();
+  }],
+  // Reasoning with long backticked names wraps instead of widening the page.
+  ["Jarl: a plan held with long reasoning", async () => {
+    await page.goto(app.url + "/jarl?project=prj_demo&job=J-11");
+    await page.getByRole("group", { name: "Job J-11" }).getByText(/deleteDraftInvoicesOlderThanNinetyDays/).waitFor();
+  }],
+  ["Jarl: a failed job", async () => {
+    await page.goto(app.url + "/jarl?project=prj_demo&job=J-8");
+    await page.getByRole("list", { name: "Job flow" }).getByText("Not reached").waitFor();
+  }],
   ["Inspector: PR review", async () => {
     await delivery("exe_review", "Leak check")();
     await page.getByRole("dialog").getByText("Posting is blocked").waitFor();
@@ -167,7 +199,7 @@ try {
   }
   assert.deepEqual(findings, []);
   assert.deepEqual(errors, []);
-  console.log(`PASS: automated accessibility and no overflow on ${PAGES.length} screens (every page, each Connections tab, docs) and ${WORK_STATES.length} work-kind states (research and PR review forms and inspector views), light and dark themes, 390/768/1440 widths`);
+  console.log(`PASS: automated accessibility and no overflow on ${PAGES.length} screens (every page, each Connections tab, docs) and ${WORK_STATES.length} states (research and PR review forms, inspector views and Jarl jobs), light and dark themes, 390/768/1440 widths`);
 } finally {
   await browser.close();
   await app.close();

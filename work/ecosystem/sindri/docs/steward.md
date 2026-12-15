@@ -4,12 +4,14 @@ The steward is Sindri's learning loop. It watches what happens in the factory, r
 decision whenever a person would otherwise have to make one, records what it looked at, why it
 recommended what it did and how sure it was, and then records what became of it. The operator
 accepts, changes or rejects each recommendation. Per decision type the operator can let the
-steward apply its recommendations itself once its record is good. Approvals are never automatic.
+steward apply its recommendations itself once its record is good. The steward never applies an
+approval itself. In a project where the operator has granted [Jarl](jarl.md) that power, Jarl can
+accept the steward's `approve` for its own jobs; everywhere else an approval needs the operator.
 
 "Learning" here means retrieval and operator-approved guidance, not model training: every
 recommendation retrieves operator notes, similar past decisions with their outcomes, approved
 knowledge (including guidance learned from earlier corrections) and the project's Feedback Graph
-lessons.
+lessons. Approvals in a project granted to Jarl use [less](#learning).
 
 The code is `packages/steward` (store, producers, learning, loop) and
 `apps/server/src/routes/steward.ts` with `apps/server/src/steward-world.ts` (how the steward reads
@@ -39,10 +41,23 @@ How each is produced:
   failures and advisories. Deliveries with a rework already requested are skipped.
 * `spec.approve` / `plan.approve`: hard blockers (blocking open questions, no acceptance
   criteria, flagged instructions in the spec's sources; an unapproved spec or no tasks for a plan)
-  are recommended `hold` without a provider call. Otherwise the provider weighs the rest.
+  are recommended `hold` without a provider call. So is content over 120,000 characters, unreadable
+  content, content with instruction-like text, a possible secret (a placeholder that looks like one
+  counts), hidden characters (any character Unicode says not to display, unless it is where its script or
+  an emoji needs it), two or more invisible marks in a row, invisible marks inside a word written in
+  ASCII (a direction mark before the punctuation that ends a word is fine), 30 or more combining marks in a row, or a web address that contains HTML codes, or whose host is percent-encoded, continues after a Chinese full stop, or is partly hidden by a space, line break or quote, other characters or HTML codes that tools could read
+  differently (such as fullwidth `／`), a plan with context images, and, in a project with an active Jarl
+  grant, a plan with `needsPerson`. Content that is too long and may also hold a secret gets "too long"
+  as the reason. Otherwise
+  the provider gets the whole spec or plan, never a shortened one. A plan's checks appear by id only: the
+  commands behind an execution profile are not shown. The decision does not store the approval's
+  content; the recommendation reads it from Sindri each time. These holds apply in every project, not
+  only where Jarl has a grant: a recommendation made before a grant stays on record, and Jarl could act
+  on it once the grant exists.
 
 Provider calls use the configured LLM provider (the same one the Director and planner use), with a
-recommend-only prompt and structured output (`value`, `detail`, `reasoning`, `confidence`). Every
+recommend-only prompt and structured output (`value`, `detail`, `reasoning`, `confidence`). `reasoning` is
+written for the operator, in one to four plain sentences about the work itself. Every
 input text is untrusted data: it is redacted for secrets and injection-like instructions and put
 in nonce-delimited data blocks, exactly like ticket text in a spec draft. Calls that measured
 token usage are recorded as Director runs with purpose `steward_<type>` (cost accounting).
@@ -59,7 +74,7 @@ Statuses:
 | Status        | Meaning                                                                    |
 | ------------- | -------------------------------------------------------------------------- |
 | `pending`     | waiting for the operator (or for auto mode)                                |
-| `accepted`    | the operator accepted the recommendation; it was performed                 |
+| `accepted`    | the operator, or Jarl under a grant, accepted the recommendation; it was performed |
 | `changed`     | the operator accepted it with a different value; that value was performed  |
 | `rejected`    | the operator rejected it; nothing was performed                            |
 | `applied`     | auto mode performed it                                                     |
@@ -85,7 +100,9 @@ rolled-back subject is not recommended on again.
   loop's escalation resolution (as the escalation route does, as the execution's consumer), the
   server's own rework route, or the server's own approve routes. Accepting `spec.approve` or
   `plan.approve` needs `X-Sindri-Approval`, exactly like approving directly; accepting a plan that
-  is still a draft submits it first. Accepting `hold` or `accept` (as is) performs nothing.
+  is still a draft submits it first. The accept route takes only an operator's approval secret. Jarl
+  accepts in-process, with a single-use secret for that one spec or plan
+  ([security.md](security.md#delegated-approvals-jarl)). Accepting `hold` or `accept` (as is) performs nothing.
 * An edited value counts as `changed`. For `escalation.resolve` and the approval types it must be
   one of the allowed values (422 otherwise).
 * If performing fails, the decision stays `pending`, the failure is in its history, and the error
@@ -109,7 +126,8 @@ steward applies a recommendation when it is at least 0.6 confident (`steward.aut
 and, for escalations, only `retry` and `skip`, with at most one automatic retry per task (a task
 that escalates again goes to the operator); anything else stays a recommendation (its `mode`
 becomes `recommend`, and the history says why). An automatic apply that fails is likewise left to
-the operator and not retried on later ticks. Auto mode never applies an approval.
+the operator and not retried on later ticks. Auto mode never applies an approval, and a Jarl grant
+does not change any mode.
 
 ## Learning
 
@@ -122,6 +140,13 @@ Before each recommendation the steward retrieves:
    Feedback Graph is not configured or unreachable; Feedback Graph is only read);
 4. the project's approved knowledge entries: accepted steward guidance always, other entries by
    word overlap (up to 8).
+
+Approval recommendations in a project with an active [Jarl](jarl.md) grant use less: only the spec or
+plan itself and accepted steward guidance. Everything else in the list can be written with the bearer
+token alone. Jarl does not act on an approval recommendation that used any of it, so one made before the
+grant may still need the operator. Nor does Jarl approve a later version of a spec or plan once the
+Steward recommended `hold`, or `approve` below 0.7, or the operator rejected or rolled back the
+recommendation on an earlier one.
 
 Outcomes: once applied, a decision's later result is recorded (`outcome`):
 
@@ -138,7 +163,9 @@ approve (`GET /v1/steward/guidance`). Consistent means: the same change of value
 `retry` to `skip`), rejections of the same value, or, for free-text answers, edits that keep
 adding the same words. Accepting a proposal (approval factor) records the corrections as task
 evidence and a valid knowledge entry citing it, the same way delivery knowledge proposals become
-knowledge; later recommendations retrieve it as `guidance`. Each rule is proposed once.
+knowledge; later recommendations retrieve it as `guidance`. Each rule is proposed once. Retracting or
+superseding accepted guidance needs the approval factor too. The replacement is ordinary knowledge, not
+accepted guidance.
 
 ## The loop
 

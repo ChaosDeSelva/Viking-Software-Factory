@@ -14,6 +14,7 @@ export type PageId =
   | "quality-approvals"
   | "documents"
   | "autonomy"
+  | "jarl"
   | "notifications"
   | "projects"
   | "connections"
@@ -32,6 +33,7 @@ export const PATHS: Record<PageId, string> = {
   "quality-approvals": "/quality",
   documents: "/documents",
   autonomy: "/autonomy",
+  jarl: "/jarl",
   notifications: "/notifications",
   projects: "/projects",
   connections: "/connections",

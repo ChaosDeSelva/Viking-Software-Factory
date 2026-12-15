@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../api/client.js";
 import { NoticeRegion } from "../components/Layout.js";
 import { entry } from "../test/fixtures.js";
 import { mockApi, renderWithStore } from "../test/utils.js";
@@ -103,6 +104,69 @@ describe("KnowledgeScreen", () => {
     const hist = await screen.findByRole("list", { name: "History" });
     expect(within(hist).getByText("Superseded")).toBeTruthy();
   });
+
+  it.each([
+    {
+      open: "Retract",
+      field: "Reason for retraction",
+      confirm: "Confirm retraction",
+      method: "retractKnowledge" as const,
+      sent: "outdated",
+    },
+    {
+      open: "Supersede",
+      field: /Corrected claim/,
+      confirm: "Save new version",
+      method: "supersedeKnowledge" as const,
+      sent: expect.objectContaining({ claim: "outdated" }),
+    },
+  ])(
+    "asks for the pairing code when $open is refused, and keeps what was typed",
+    async ({ open, field, confirm, method, sent }) => {
+      let unlocked = false;
+      const api = mockApi({
+        listKnowledge: [entry()],
+        listDeliveries: [],
+        hasApprovalSession: () => unlocked,
+        unlockApprovals: () => {
+          unlocked = true;
+          return Promise.resolve({ principal: "local:test/web#aps_1", expiresAt: "" });
+        },
+        [method]: () =>
+          unlocked
+            ? Promise.resolve(entry())
+            : Promise.reject(new ApiError(403, "approval_required", "raw server text")),
+      });
+      renderWithStore(ui, api);
+      await userEvent.click(
+        await screen.findByRole("button", { name: `${open} CSV uses papaparse` }),
+      );
+      const reason = /accepted with the pairing code/;
+      // Other entries need no approval, so nothing is asked before the server does.
+      expect(screen.queryByText(reason)).toBeNull();
+      await userEvent.clear(screen.getByLabelText(field));
+      await userEvent.type(screen.getByLabelText(field), "outdated");
+      await userEvent.click(screen.getByRole("button", { name: confirm }));
+
+      const ask = await screen.findByRole("region", { name: "Approval needed" });
+      expect(within(ask).getByText(reason)).toBeTruthy();
+      expect(screen.queryByText("raw server text")).toBeNull();
+      await userEvent.type(
+        within(ask).getByLabelText("Approval pairing code", { selector: "input" }),
+        "ABCDE-FGH23",
+      );
+      await userEvent.click(within(ask).getByRole("button", { name: /Unlock approvals/ }));
+      expect(api.unlockApprovals).toHaveBeenCalledWith("ABCDE-FGH23");
+      expect(await screen.findByText(/Approvals unlocked/)).toBeTruthy();
+      expect(screen.queryByText(reason)).toBeNull();
+
+      expect((screen.getByLabelText(field) as HTMLInputElement).value).toBe("outdated");
+      await userEvent.click(screen.getByRole("button", { name: confirm }));
+      expect(api[method]).toHaveBeenCalledTimes(2);
+      expect(api[method]).toHaveBeenLastCalledWith("k1", sent);
+      expect(await screen.findByText(/^Entry (retracted|superseded)$/)).toBeTruthy();
+    },
+  );
 
   it("says so when a delivery has no proposals (L1)", async () => {
     const api = mockApi({

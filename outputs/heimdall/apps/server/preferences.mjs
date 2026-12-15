@@ -101,6 +101,71 @@ const FINAL_EXECUTION_STATUSES = [
 const isFinalExecution = (status) =>
   FINAL_EXECUTION_STATUSES.includes(String(status)) ||
   String(status).startsWith("delivered");
+/**
+ * The record the alerts already carry for the same decision as a Jarl need, or null. A need's ID
+ * names what it is about (`J-1:agent_permission:<approval>`, `J-1:budget:<run>:<task>:<attempts>`).
+ * Without a certain match there is none: a guess would open somebody else's decision.
+ */
+function listedFor(state, job, need) {
+  const { kind } = need;
+  const prefix = `${job.id}:${kind}:`;
+  const id = String(need.id ?? "");
+  const subject = id.startsWith(prefix) ? id.slice(prefix.length) : "";
+  const inReview = (rows, name, record) =>
+    (rows ?? []).some((r) => r.id === record && r.status === "review")
+      ? name + ":" + record
+      : null;
+  // After a replan the need names the revision, which the job's links may not yet.
+  if (kind === "spec_approval")
+    return inReview(state.sindri.specs, "specs", subject || job.links?.specId);
+  if (kind === "plan_approval")
+    return inReview(state.sindri.plans, "plans", subject || job.links?.planId);
+  const executionId = job.links?.executionId;
+  const run = (state.sindri.executions ?? []).find(
+    (e) => e.execution.id === executionId,
+  );
+  if (!run || !subject) return null;
+  const inMimir = (rows, record) =>
+    (rows ?? []).find(
+      (r) => r.id === record && r.missionId === run.execution.mimirMissionId,
+    );
+  // Also one already decided: Jarl drops the need on its next pass, and it asks nothing new.
+  if (kind === "agent_permission")
+    return inMimir(state.mimir.approvals, subject)
+      ? "approvals:" + subject
+      : null;
+  if (!["budget", "escalation"].includes(kind)) return null;
+  const task = (run.tasks ?? []).find(
+    (t) =>
+      subject.startsWith(`${executionId}:${t.planTaskId}:`) &&
+      /^\d+$/.test(subject.slice(`${executionId}:${t.planTaskId}:`.length)),
+  );
+  if (!task) return null;
+  if (kind === "budget") {
+    const held = inMimir(state.mimir.tasks, task.mimirTaskId);
+    if (
+      held?.status === "blocked" &&
+      String(held.blockedReason).startsWith("budget_")
+    )
+      return "tasks:" + held.id;
+  }
+  return task.escalation && !isFinalExecution(run.execution.status)
+    ? `escalation:${executionId}:${task.planTaskId}`
+    : null;
+}
+/**
+ * Jarl's open jobs with `listedAs` on each need: the record that is already an alert for the same
+ * decision, or null. Alerts and counts skip listed needs, so nothing is counted twice.
+ */
+export function markListedNeeds(state) {
+  return (state.sindri.jarlJobs ?? []).map((job) => ({
+    ...job,
+    needs: job.needs.map((need) => ({
+      ...need,
+      listedAs: listedFor(state, job, need),
+    })),
+  }));
+}
 export function attentionRecords(state) {
   const out = [];
   const push = (key, title, severity, kind, row, revision) =>
@@ -171,6 +236,16 @@ export function attentionRecords(state) {
           kind,
           item,
         );
+  for (const job of state.sindri.jarlJobs ?? [])
+    for (const need of job.needs.filter((n) => !n.listedAs))
+      push(
+        `jarl:${job.id}:${need.id}`,
+        "Jarl needs you: " + need.text.slice(0, 300),
+        "warning",
+        "jarl",
+        { id: job.id, projectId: job.projectId, title: job.title },
+        need.id,
+      );
   for (const d of state.sindri.deliveries ?? [])
     push(
       "delivery:" + d.id,

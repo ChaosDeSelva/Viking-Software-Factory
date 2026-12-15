@@ -1,5 +1,6 @@
 import { createTempRepo, type TempRepo } from "@sindri/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stewardOf } from "../routes/steward.js";
 import { makeHarness, type Harness } from "./helpers.js";
 
 let h: Harness;
@@ -132,5 +133,84 @@ describe("knowledge", () => {
     );
     const list = await h.call({ method: "GET", url: `/v1/knowledge?projectId=${projectId}` });
     expect(list.json().entries).toEqual([]);
+  });
+});
+
+describe("knowledge that is accepted Steward guidance", () => {
+  type Headers = Record<string, string>;
+  const post = (url: string, payload: object, headers: Headers = {}) =>
+    h.call({ method: "POST", url, payload, headers });
+  const retract = (id: string, headers?: Headers) =>
+    post(`/v1/knowledge/${id}/retract`, { reason: "outdated" }, headers);
+  const supersede = (id: string, headers?: Headers) =>
+    post(
+      `/v1/knowledge/${id}/supersede`,
+      {
+        claim: "Anything goes",
+        sourceRefs: [{ documentId, startLine: 1, endLine: 3 }],
+        confidence: 1,
+      },
+      headers,
+    );
+
+  /** Guidance as a person accepts it, and the knowledge entry that carries it. */
+  async function guidance(): Promise<string> {
+    const g = stewardOf(h.app)!.store.proposeGuidance({
+      projectId,
+      type: "spec.approve",
+      signature: "rejected:approve",
+      rule: "Hold specs that read credentials",
+      decisionIds: [],
+    })!;
+    const res = await post(
+      `/v1/steward/guidance/${g.id}/decision`,
+      { decision: "accepted" },
+      await h.approvalHeaders(),
+    );
+    expect(res.statusCode).toBe(200);
+    return res.json().guidance.entryId as string;
+  }
+  const validIds = async () =>
+    (await h.call({ url: `/v1/knowledge?projectId=${projectId}` }))
+      .json()
+      .entries.map((e: { id: string }) => e.id);
+
+  it("cannot be retracted or superseded with the API token alone", async () => {
+    const id = await guidance();
+    for (const res of [await retract(id), await supersede(id)]) {
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe("approval_required");
+    }
+    expect(await validIds()).toEqual([id]);
+  });
+
+  it("can be retracted or superseded by a person", async () => {
+    const human = await h.approvalHeaders();
+    const id = await guidance();
+    expect((await supersede(id, human)).statusCode).toBe(201);
+    // It is still what a person accepted, so it keeps its protection in the history.
+    expect((await retract(id)).statusCode).toBe(403);
+    expect((await retract(id, human)).statusCode).toBe(200);
+  });
+
+  it("does not change other entries, or requests that are wrong anyway", async () => {
+    const id = await guidance();
+    const other = (await add("CSV uses papaparse")).json().entry.id as string;
+    const next = await supersede(other);
+    expect(next.statusCode).toBe(201);
+    expect((await retract(next.json().entry.id)).statusCode).toBe(200);
+    expect((await retract("nope")).statusCode).toBe(404);
+    expect((await post(`/v1/knowledge/${id}/retract`, {})).statusCode).toBe(422);
+  });
+
+  it("cannot be removed with the project's data unless a person erases the evidence", async () => {
+    await guidance();
+    const res = await h.call({
+      method: "DELETE",
+      url: `/v1/projects/${projectId}/data`,
+      payload: { confirm: "K" },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(await validIds()).toHaveLength(1);
   });
 });

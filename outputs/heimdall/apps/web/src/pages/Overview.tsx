@@ -83,6 +83,7 @@ const ATTENTION_LABEL: Record<AttentionItem["kind"], string> = {
   blocked: "blocked",
   failed: "failed",
   escalation: "needs_attention",
+  jarl: "needs_attention",
   review: "review",
 };
 

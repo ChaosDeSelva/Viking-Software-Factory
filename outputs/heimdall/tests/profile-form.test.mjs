@@ -44,6 +44,11 @@ test("formatting an argv gives a command line that parses back to it", () => {
   assert.equal(formatArgv(["make", "lint"]), "make lint");
 });
 
+const profileToFormWith = (command) => ({
+  ...profileToForm({}),
+  checks: [{ ...emptyCheck(), id: "test", command }],
+});
+
 const stored = {
   checks: [
     { id: "lint", title: "make lint", command: ["make", "lint"], cwd: "src/app", timeoutSeconds: 900 },
@@ -196,4 +201,45 @@ test("escalations of a finished run are no longer offered for a decision", () =>
     /run has ended \(status is failed\)/,
   );
   assert.equal(escalationBlock(undefined, "build"), "", "a run missing from the snapshot is left to Sindri");
+});
+
+test("dashes and quotes that macOS swapped into a command are refused in plain words", () => {
+  const errorsOf = (command) => formToProfile(profileToFormWith(command)).errors;
+  for (const [command, part] of [
+    ["node —test", "—test"],
+    ["node –test", "–test"],
+    ["“node --test”", "“node"],
+    ["echo ‘hi’", "‘hi’"],
+  ]) {
+    const errors = errorsOf(command);
+    assert.equal(errors.length, 1, command);
+    assert.ok(errors[0].startsWith('Check "test": '), errors[0]);
+    assert.ok(errors[0].includes(part), errors[0]);
+    assert.match(errors[0], /macOS/);
+  }
+  assert.match(errorsOf("node —test")[0], /two hyphens \(--\)/);
+  assert.match(errorsOf("echo “hi”")[0], /straight quotes/);
+  // A lone dash, a phrase in quotes and the middle of a word can all be meant.
+  for (const command of [
+    "npx playwright test -g 'shows the “Saved” message'",
+    "grep '“Saved” message' log",
+    "grep '— sum' log",
+    "grep — README.md",
+    "node --test -x",
+    "echo \"don’t\"",
+    "sh café.sh a—b",
+  ])
+    assert.deepEqual(errorsOf(command), [], command);
+});
+
+test("a saved command is not refused again while it is unchanged", () => {
+  const saved = { checks: [{ id: "test", command: ["grep", "—test", "log"] }] };
+  const form = { ...profileToForm(saved), network: "allow" };
+  assert.deepEqual(formToProfile(form, saved), { profile: { ...saved, network: "allow" }, errors: [] });
+  const edit = (command) => formToProfile({ ...form, checks: [{ ...form.checks[0], command }] }, saved).errors;
+  assert.equal(edit("grep —test other").length, 1, "an edited command is judged");
+  assert.deepEqual(edit("grep  —test  log"), [], "the same parts are the same command");
+  // Another new check with a swapped dash is still refused.
+  const added = { ...form, checks: [...form.checks, { ...emptyCheck(), id: "unit", command: "node —test" }] };
+  assert.equal(formToProfile(added, saved).errors.length, 1);
 });

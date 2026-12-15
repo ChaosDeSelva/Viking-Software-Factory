@@ -52,6 +52,8 @@ export interface Scope {
   /** Runs an operator removed from the lists (Sindri summary rows), to restore one. */
   removedExecutions: R[];
   approvals: R[];
+  /** Jarl's open jobs, each need marked with the alert that already carries it. */
+  jarlJobs: R[];
   sindriProjects: R[];
   /** Sindri project ids behind the selection (one repository may be registered twice). */
   sindriIds: Set<string>;
@@ -133,6 +135,7 @@ export function scopeOf(state: R | null, selection: string): Scope {
     approvals: (m.approvals ?? []).filter(
       (r: R) => r.status === "pending" && missionIds.has(r.missionId),
     ),
+    jarlJobs: (s.jarlJobs ?? []).filter(inSindri),
     sindriProjects,
     sindriIds,
     isArchived,
@@ -192,7 +195,14 @@ export function liveAgentOf(task: R, agents: R[]): R | undefined {
 
 export interface AttentionItem {
   id: string;
-  kind: "approval" | "budget" | "blocked" | "failed" | "escalation" | "review";
+  kind:
+    | "approval"
+    | "budget"
+    | "blocked"
+    | "failed"
+    | "escalation"
+    | "jarl"
+    | "review";
   title: string;
   detail: string;
   open: { kind: string; row: R };
@@ -267,6 +277,16 @@ export function attentionItems(
           row: { ...t, id: t.planTaskId, executionId: e.execution.id },
         },
         row: t,
+      });
+  for (const job of scope.jarlJobs)
+    for (const need of job.needs.filter((n: R) => !n.listedAs))
+      items.push({
+        id: `jarl:${job.id}:${need.id}`,
+        kind: "jarl",
+        title: need.text,
+        detail: `Jarl · ${job.id} · ${job.title}`,
+        open: { kind: "jarl", row: job },
+        row: job,
       });
   for (const r of [...scope.specs, ...scope.plans].filter(
     (x) => x.status === "review",

@@ -16,8 +16,9 @@ The factory turns a request ("add CSV export to the reports page") into a verifi
 | Skidbladnir | Supplies workers. Disposable machines, simulated or in the cloud, that can run agent jobs.                        | [127.0.0.1:4380](http://127.0.0.1:4380/) |
 | Brokkr      | Verifies. Runs the harness's checks on a task's result and writes a signed report with a verdict.                 | no UI; Mimir and Sindri call it          |
 
-Two helpers:
+Three helpers:
 
+- **Jarl** lives inside Sindri too. Tell it what you want from Claude Code, Codex or Heimdall and it moves the work through the steps below, asking you when it needs an answer. See [Hand work to Jarl](/docs/operator-guide#hand-work-to-jarl).
 - **The steward** lives inside Sindri. Whenever you would have to make a decision (answer a spec question, resolve an escalation, approve a spec or plan, accept a delivery), it recommends one, says why, and records what happened afterwards. You accept, change or reject. See [Steward](/docs/glossary#steward).
 - **Feedback Graph** is a separate local tool (`http://127.0.0.1:8787`) that keeps lessons you approved from earlier feedback to agents. Sindri reads them and passes them to the Director, the planner and the steward. It never writes to it. Without it everything still works.
 
@@ -52,7 +53,7 @@ Each restart prints new codes, except Sindri's and Mimir's access tokens, which 
 | Mimir    | Skidbladnir     | its API, when a task runs on a worker machine (optional) | worker lifecycle and command evidence                    |
 | You      | Your repository | `git apply` of an exported delivery                      | the verified change; nothing is merged for you           |
 
-For AI tools, Skidbladnir ships an MCP server (read only unless controls are enabled). Sindri, Mimir and Heimdall expose HTTP APIs; the factory's own agents run with MCP turned off.
+For AI tools, `viking mcp` connects Claude Code or Codex to Jarl, and Skidbladnir ships an MCP server (read only unless controls are enabled). Sindri, Mimir and Heimdall expose HTTP APIs; the factory's own agents run with MCP turned off.
 
 ## The flow in one paragraph
 
@@ -86,11 +87,11 @@ See [Research questions](/docs/research), [PR reviews](/docs/pr-reviews) and [Pl
 
 ## What needs a human
 
-The factory never does these by itself:
+The factory leaves these to you, apart from the exceptions marked below. Jarl's apply only to its own jobs, in a project where you [granted it that power](/docs/operator-guide#hand-work-to-jarl).
 
-- **Approving** a spec, a plan, a local export or a steward mode change, **accepting or rejecting** a research document, and **posting** a PR review to GitHub. These need the **approval pairing code** printed when Sindri starts.
+- **Approving** a spec, a plan, a local export or a steward mode change, **accepting or rejecting** a research document, and **posting** a PR review to GitHub. These need the **approval pairing code** printed when Sindri starts. Exception: Jarl can approve a job's spec and plan when the steward recommends it, unless the text was flagged or someone edited it.
 - **Approving risky agent actions** that Mimir's policy does not allow on its own.
-- **Answering escalations** when a task gives up (retry, skip, replan, abort).
+- **Answering escalations** when a task gives up (retry, skip, replan, abort). Exceptions: Jarl can retry a task once, and the steward can retry or skip if you set that type to Automatic.
 - **Raising a budget** that ran out.
 - **Applying and merging** the patch.
 

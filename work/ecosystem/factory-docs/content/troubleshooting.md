@@ -27,7 +27,7 @@ The app says the server rejected the token, or the API answers 401.
 ## Pairing code refused
 
 - The pairing code changes when Sindri restarts. In the companion, use **Show sign-in codes** → **Copy pairing code** for the current one.
-- After five wrong codes Sindri locks approvals until it restarts.
+- After every five wrong codes Sindri refuses pairing for a while: 60 seconds the first time, then twice as long with each lockout. Wait, then use the current code.
 - In Heimdall a stale pairing is dropped automatically; pair again under {{screen:heimdall.connections}} → _Access_.
 
 ## Reconnecting

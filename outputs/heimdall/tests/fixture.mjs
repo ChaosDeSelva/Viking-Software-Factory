@@ -142,7 +142,11 @@ export async function fixture() {
       return;
     }
     res.setHeader("content-type", "application/json");
-    if (req.url === "/v1/snapshot") return res.end(JSON.stringify(data));
+    if (req.url === "/v1/snapshot") {
+      // Tests set `holdSnapshot` to keep Mimir's part of a refresh waiting.
+      await api.holdSnapshot?.();
+      return res.end(JSON.stringify(data));
+    }
     if (req.url === "/v1/attention" && req.method === "GET")
       return res.end(JSON.stringify({ items: api.attention }));
     // Like Mimir: new crew limits, then tasks held only by that budget are ready again.
@@ -233,6 +237,14 @@ export async function fixture() {
       seen.body = b;
       if (await api.intercept?.(req, res, b)) return;
       return autonomy(req, res, b ? JSON.parse(b) : {});
+    }
+    // Jarl is opt-in too (`installJarl`); without it these answer like a Sindri that has none.
+    if (req.url.startsWith("/v1/jarl/")) {
+      let b = "";
+      for await (const chunk of req) b += chunk;
+      seen.body = b;
+      if (await api.intercept?.(req, res, b)) return;
+      return jarl(req, res, b ? JSON.parse(b) : {});
     }
     // Work kinds are opt-in: tests assign `work` to serve skills, guidance, research and PR
     // review reports, and to answer imports and document decisions.
@@ -731,8 +743,103 @@ export async function fixture() {
     } else return refuse(405, "method_not_allowed", "method not allowed");
     return send(200, { decision });
   }
+  // Answers like Sindri's Jarl routes, from `api.jarl`.
+  function jarl(req, res, input) {
+    const answer = (status, value) => {
+      res.writeHead(status);
+      res.end(JSON.stringify(value));
+    };
+    const refuse = (status, code, message) => answer(status, { error: { code, message } });
+    const st = api.jarl;
+    if (!st) return refuse(404, "not_found", "route not found");
+    const url = new URL(req.url, "http://fixture"), q = url.searchParams;
+    const at = new Date().toISOString();
+    const open = (j) => ["working", "needs_you"].includes(j.status);
+    const note = (jobId, type, text, actor = "jarl") =>
+      st.events.push({ seq: ++st.seq, jobId, type, text, reason: null, confidence: null, actor, createdAt: at });
+    const say = (jobId, role, text, source = null) => {
+      const message = { seq: ++st.seq, jobId, role, text, source, createdAt: at };
+      st.messages.push(message);
+      return message;
+    };
+    if (url.pathname === "/v1/jarl/grants") return answer(200, { grants: st.grants });
+    const granted = /^\/v1\/jarl\/grants\/([\w-]+)$/.exec(url.pathname);
+    if (granted) {
+      const row = st.grants.find((g) => g.projectId === granted[1]);
+      if (!row) return refuse(404, "not_found", "project not found");
+      if (req.method === "DELETE") {
+        // Like Sindri, the list shows only a grant in force; the answer shows the one it ended.
+        const ended = row.grant && { ...row.grant, active: false, revokedAt: at };
+        row.grant = null;
+        return answer(200, { grant: ended });
+      }
+      if (req.headers["x-sindri-approval"] !== "sindri-human-secret")
+        return refuse(403, "approval_required", "approvals need a valid approval secret");
+      row.grant = {
+        id: "grt_" + ++st.seq, projectId: row.projectId, grantedBy: "local:ada/web#aps_7", createdAt: at,
+        expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(), revokedAt: null, active: true,
+      };
+      return answer(200, { grant: row.grant });
+    }
+    if (url.pathname === "/v1/jarl/jobs" && q.get("projectId") && !st.grants.some((g) => g.projectId === q.get("projectId")))
+      return refuse(404, "not_found", "project not found");
+    if (url.pathname === "/v1/jarl/jobs")
+      return answer(200, {
+        // Newest first, cut at `limit` (Sindri's default is 50).
+        jobs: st.jobs
+          .filter((j) => (!q.get("projectId") || j.projectId === q.get("projectId")) && (!q.get("open") || open(j)))
+          .toSorted((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+          .slice(0, Number(q.get("limit") ?? 50)),
+      });
+    if (url.pathname === "/v1/jarl/updates") {
+      const after = Number(q.get("after") ?? 0), later = (x) => x.seq > after;
+      return answer(200, { cursor: st.seq, jobs: [], messages: st.messages.filter(later), events: st.events.filter(later) });
+    }
+    if (url.pathname === "/v1/jarl/messages" && req.method === "POST") {
+      // `noNeedId`: a Sindri older than need IDs, whose strict body refuses the field.
+      if (st.noNeedId && input.needId !== undefined)
+        return answer(422, { error: { code: "validation_failed", message: "request validation failed", details: [{ code: "unrecognized_keys", keys: ["needId"], path: [], message: "Unrecognized key: \"needId\"" }] } });
+      const asked = say(input.jobId ?? null, "user", input.message, input.source);
+      // `late`: interpreting outlasts the wait; the test adds the answer itself.
+      if (st.late) return answer(200, { done: false, messageSeq: asked.seq, reply: "", job: null });
+      let job = st.jobs.find((j) => j.id === input.jobId) ?? null;
+      let reply;
+      if (job) {
+        // With a need ID only that need is settled; without one, as Jarl would read it, every question.
+        job.needs = job.needs.filter((n) => n.answerIn !== "chat" || (input.needId !== undefined && n.id !== input.needId));
+        if (!job.needs.length && open(job)) Object.assign(job, { status: "working", summary: "Revising the spec with your answer." });
+        note(job.id, "question.answered", "Passed your answer on to the spec.");
+        reply = "Thanks. I'm revising the spec with that.";
+      } else if (input.message.endsWith("?")) reply = "Two jobs need you: J-12 and J-11.";
+      else {
+        job = {
+          id: "J-" + (13 + st.started++), projectId: input.projectId, projectName: "Invoice library", title: input.message.slice(0, 60),
+          request: input.message, status: "working", phase: "draft", links: { intakeId: null, specId: null, planId: null, executionId: null },
+          needs: [], summary: "Drafting the spec.", createdAt: at, updatedAt: at, finishedAt: null,
+        };
+        st.jobs.unshift(job);
+        asked.jobId = job.id;
+        note(job.id, "job.started", "Started the job.");
+        reply = `Started ${job.id}. Drafting the spec.`;
+      }
+      say(job?.id ?? null, "jarl", reply);
+      return answer(200, { done: true, messageSeq: asked.seq, reply, job });
+    }
+    const one = /^\/v1\/jarl\/jobs\/(J-\d+)(\/stop)?$/.exec(url.pathname);
+    const job = one && st.jobs.find((j) => j.id === one[1]);
+    if (!job) return refuse(404, "not_found", "job not found");
+    if (one[2]) {
+      Object.assign(job, { status: "stopped", needs: [], summary: "You stopped this job.", finishedAt: at, updatedAt: at });
+      note(job.id, "job.stopped", "Stopped the job.", "user");
+      return answer(200, { job });
+    }
+    const of = (x) => x.jobId === job.id;
+    return answer(200, { job, messages: st.messages.filter(of), events: st.events.filter(of) });
+  }
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const api = {
+    // Jarl `{ jobs, messages, events, grants, seq, started, late }` (see `installJarl`).
+    jarl: null,
     // Steward state `{ running, types, decisions, notes }`; null leaves those routes unanswered.
     steward: null,
     // Feedback Graph `{ status, projects: { [projectId]: { auto, link, lessons, error } } }`.
@@ -1025,4 +1132,125 @@ export function installWorkKinds(source) {
     ],
   };
   return source.work;
+}
+
+/** Jarl's jobs, conversations, decisions and grants for `prj_demo`, with their specs and plans when a workflow is set. */
+export function installJarl(source) {
+  const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+  const none = { intakeId: null, specId: null, planId: null, executionId: null };
+  const job = (id, over) => ({
+    id, projectId: "prj_demo", projectName: "Invoice library", request: over.title, status: "working", phase: "run",
+    links: none, needs: [], summary: "", createdAt: ago(300), updatedAt: ago(2), finishedAt: null, ...over,
+  });
+  const jobs = [
+    job("J-12", {
+      title: "Limit how often an account can export invoices",
+      request: "Customers hammer the invoice export and it slows everyone down. Limit how often an account can run it, and say when they can try again.",
+      status: "needs_you", phase: "questions", links: { ...none, intakeId: "int_j12", specId: "spc_j12" }, createdAt: ago(14), updatedAt: ago(3),
+      summary: "The spec is drafted. One question needs your answer before it can be approved.",
+      needs: [{
+        id: "need_window", kind: "question", text: "Should the limit count exports per hour or per day?",
+        recommendation: "Per hour. Accounts export in bursts at month end, and a daily limit would block them until the next morning.",
+        answerIn: "chat", href: "/jarl?job=J-12",
+      }],
+    }),
+    job("J-11", {
+      title: "Delete draft invoices older than 90 days", status: "needs_you", phase: "plan_approval",
+      links: { ...none, intakeId: "int_j11", specId: "spc_j11", planId: "pln_j11" }, createdAt: ago(95), updatedAt: ago(21),
+      summary: "The plan is ready and waits for your approval.",
+      needs: [{
+        id: "need_plan", kind: "plan_approval", recommendation: null, answerIn: "ui", href: "/jarl?job=J-11",
+        text: "The steward recommends holding this plan: it deletes records and has no task that checks a backup exists.",
+      }],
+    }),
+    job("J-10", {
+      title: "Show totals in the customer's currency", phase: "run", links: { ...none, intakeId: "int_j10", specId: "spc_j10", planId: "pln_j10", executionId: "exe_demo" },
+      createdAt: ago(180), updatedAt: ago(1), summary: "2 of 3 tasks are done. The last one is checking the totals.",
+    }),
+    job("J-9", {
+      title: "Round invoice totals per line", status: "delivered", phase: "done", links: { ...none, specId: "spc_j9", planId: "pln_j9", executionId: "exe_j9" },
+      createdAt: ago(2900), updatedAt: ago(2700), finishedAt: ago(2700), summary: "Verified and ready: 4 files changed and every check passed.",
+    }),
+    job("J-7", {
+      title: "Export invoice totals as CSV", status: "delivered", phase: "done", links: { ...none, specId: "spc_j7", planId: "pln_j7", executionId: "exe_j7" },
+      createdAt: ago(3500), updatedAt: ago(3300), finishedAt: ago(3300),
+      summary: "The run finished, but gates failed on 1 of 3 checked tasks, so review it before you use it.",
+    }),
+    job("J-8", {
+      title: "Move the PDF renderer to a worker", status: "failed", phase: "run", links: { ...none, specId: "spc_j8", planId: "pln_j8", executionId: "exe_j8" },
+      createdAt: ago(4500), updatedAt: ago(4300), finishedAt: ago(4300), summary: "The run failed: the renderer needs a library that is not installed here.",
+    }),
+  ];
+  let seq = 0;
+  const event = (jobId, minutes, type, text, reason = null, confidence = null, actor = "jarl") =>
+    ({ seq: ++seq, jobId, type, text, reason, confidence, actor, createdAt: ago(minutes) });
+  const message = (jobId, minutes, role, text, from = null) => ({ seq: ++seq, jobId, role, text, source: from, createdAt: ago(minutes) });
+  const grant = "jarl#grt_1";
+  source.jarl = {
+    late: false,
+    started: 0,
+    jobs,
+    messages: [
+      message("J-12", 14, "user", jobs[0].request, "claude-code"),
+      message("J-12", 14, "jarl", "Started J-12 in Invoice library. Drafting the spec."),
+      message("J-12", 3, "jarl", "I need one answer: should the limit count exports per hour or per day? I'd pick per hour."),
+      message("J-11", 95, "user", "Clean up draft invoices older than 90 days", "codex"),
+      message("J-11", 21, "jarl", "The plan needs your approval. Open it from this page to decide."),
+      message("J-10", 180, "user", "Show totals in the customer's own currency", "heimdall"),
+    ],
+    events: [
+      event("J-12", 14, "job.started", "Started the job."),
+      event("J-12", 8, "spec.drafted", "Drafted the spec."),
+      event("J-12", 6, "question.answered", "Answered \"What should a blocked export return?\" with HTTP 429 and a Retry-After header.", "The sign-in endpoint already answers 429 with Retry-After, and the client handles it.", 0.86, grant),
+      event("J-12", 3, "question.asked", "Asked you whether the limit is hourly or daily.", "Nothing in the repository or past decisions says how customers use the export.", 0.41),
+      event("J-11", 95, "job.started", "Started the job."),
+      event("J-11", 60, "spec.approved", "Approved the spec.", "The request is specific, and every criterion has a test.", 0.82, grant),
+      event("J-11", 21, "plan.held", "Left the plan for you to approve.", "It deletes records and has no task that checks a backup exists. The steward's notes: `deleteDraftInvoices(olderThanDays)` runs without `--dry-run`, see `src/invoices/cleanup/deleteDraftInvoicesOlderThanNinetyDaysWithoutBackupCheck.ts`.", 0.78),
+      event("J-7", 3500, "job.started", "Started the job."),
+      event("J-7", 3450, "plan.approved", "Approved the plan and started the run.", "Three small tasks that only add an export command.", 0.88, grant),
+      event("J-7", 3300, "job.delivered", "The run finished with failed gates.", "Gates failed on 1 of 3 checked tasks."),
+      event("J-10", 180, "job.started", "Started the job."),
+      event("J-10", 120, "plan.approved", "Approved the plan and started the run.", "Three small tasks, and no change to how invoices are stored.", 0.9, grant),
+    ],
+    grants: [
+      {
+        projectId: "prj_demo", projectName: "Invoice library", limits: { maxOpenJobs: 3, maxJobsPerDay: 20 }, openJobs: 3, jobsToday: 3,
+        grant: { id: "grt_1", projectId: "prj_demo", grantedBy: "local:ada/web#aps_1", createdAt: ago(8000), expiresAt: new Date(Date.now() + 24 * 86400000).toISOString(), revokedAt: null, active: true },
+      },
+      ...(source.workflow?.projects ?? []).filter((p) => p.id !== "prj_demo").map((p) => ({
+        projectId: p.id, projectName: p.name, limits: { maxOpenJobs: 3, maxJobsPerDay: 20 }, openJobs: 0, jobsToday: 0, grant: null,
+      })),
+    ],
+  };
+  source.jarl.seq = seq;
+  const flow = source.workflow;
+  if (flow) {
+    const spec = (id, status, title, openQuestions = []) => ({
+      id, projectId: "prj_demo", lineageId: "ls_" + id, version: 1, status, title, body: { problem: title, goals: [], acceptanceCriteria: [], openQuestions },
+    });
+    flow.specs.push(
+      spec("spc_j12", "draft", jobs[0].title, [{ id: "q-window", text: jobs[0].needs[0].text, blocking: true, recommendation: jobs[0].needs[0].recommendation }]),
+      spec("spc_j11", "approved", jobs[1].title),
+    );
+    // The delivered jobs' runs: one passed every gate, one did not.
+    const run = (id, planId, title, results) => {
+      flow.specs.push(spec("spc_" + planId, "approved", title));
+      const plan = { id: "pln_" + planId, projectId: "prj_demo", lineageId: "lp_" + planId, version: 1, status: "approved", specId: "spc_" + planId,
+        tasks: results.map(([taskId]) => ({ id: taskId, objective: taskId, budget: { wallClockMinutes: 10 }, maxRetries: 1, dependsOn: [], inputs: [], outputs: [], acceptanceCriteria: [] })) };
+      flow.plans.push(plan);
+      flow.runs.push({ projectId: "prj_demo", view: {
+        execution: { id, planId: plan.id, projectId: "prj_demo", status: "verified_pending_review" }, plan, tasks: [],
+        gates: results.map(([planTaskId, passed]) => ({ planTaskId, passed, failures: passed ? [] : ["tests: 2 of 48 failed"], evaluatedAt: ago(3300) })),
+      } });
+    };
+    flow.authoring = true;
+    flow.runs ??= [];
+    run("exe_j9", "j9", "Round invoice totals per line", [["round-lines", true], ["review", true]]);
+    run("exe_j7", "j7", "Export invoice totals as CSV", [["write-csv", true], ["export-command", false], ["review", true]]);
+    flow.plans.push({ id: "pln_j11", projectId: "prj_demo", lineageId: "lp_j11", version: 1, status: "review", specId: "spc_j11", tasks: [
+      { id: "find-drafts", objective: "Find draft invoices older than 90 days", budget: { wallClockMinutes: 15 }, maxRetries: 1, dependsOn: [], inputs: [], outputs: [], acceptanceCriteria: [] },
+      { id: "delete-drafts", objective: "Delete them in batches", budget: { wallClockMinutes: 20 }, maxRetries: 1, dependsOn: ["find-drafts"], inputs: [], outputs: [], acceptanceCriteria: [] },
+    ] });
+  }
+  return source.jarl;
 }

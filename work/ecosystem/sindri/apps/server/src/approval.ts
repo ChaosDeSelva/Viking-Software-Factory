@@ -26,6 +26,25 @@ interface Session {
   expiresAt: number;
 }
 
+/** What a delegated approval may do; every other approval needs a human. */
+export type DelegatedAction = "spec.approve" | "plan.approve";
+
+/** The one record an approval is for, as the server's own records name it. */
+export interface ApprovalScope {
+  action: DelegatedAction;
+  projectId: string;
+  subjectId: string;
+}
+
+interface Delegation extends ApprovalScope {
+  grantId: string;
+  principal: string;
+  expiresAt: number;
+}
+
+const DELEGATION_TTL_MS = 60_000;
+const DELEGATE_PREFIX = "jarl#";
+
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /** 10 characters from a 32-symbol alphabet (50 bits), shown as XXXXX-XXXXX. */
@@ -44,10 +63,15 @@ const normalize = (code: string) => code.trim().toUpperCase().replace(/[\s-]/g, 
  * an agent. Approvals instead need an approval secret, minted by `POST /v1/approval-session`
  * against a pairing code that exists only in server memory and on the terminal that started
  * the server. The secret is returned once and kept only as a hash, in memory.
+ *
+ * The one exception is `delegate`: a person's standing grant lets Jarl approve a single named
+ * spec or plan. Those secrets are kept apart from human sessions and refused by every route that
+ * does not name the scope it accepts, so a route is human-only unless it opts in.
  */
 export class ApprovalAuthority {
   readonly #code: string;
   readonly #sessions = new Map<string, Session>();
+  readonly #delegations = new Map<string, Delegation>();
   readonly #ttlMs: number;
   readonly #maxFailures: number;
   readonly #now: () => Date;
@@ -100,19 +124,79 @@ export class ApprovalAuthority {
     return this.#sessions.size;
   }
 
-  /** The principal behind a valid approval secret on the request; throws 403 otherwise. */
-  require(req: FastifyRequest): string {
+  /**
+   * Mints a secret that approves one record, once, within 60 s. The caller must have checked that
+   * the grant is active; revoking a grant must also call `revokeDelegations`.
+   */
+  delegate(i: ApprovalScope & { grantId: string }) {
+    if (!i.grantId || !i.projectId || !i.subjectId)
+      throw new TypeError("a delegated approval needs a grant, a project and a subject");
+    this.#pruneDelegations();
+    const secret = randomBytes(32).toString("base64url");
+    const principal = `${DELEGATE_PREFIX}${i.grantId}`;
+    const expiresAt = this.#now().getTime() + DELEGATION_TTL_MS;
+    this.#delegations.set(sha256(secret).toString("hex"), {
+      action: i.action,
+      projectId: i.projectId,
+      subjectId: i.subjectId,
+      grantId: i.grantId,
+      principal,
+      expiresAt,
+    });
+    return { approvalSecret: secret, principal, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  /** Voids every outstanding delegated secret of a grant. */
+  revokeDelegations(grantId: string): void {
+    for (const [hash, d] of this.#delegations)
+      if (d.grantId === grantId) this.#delegations.delete(hash);
+  }
+
+  /** Delegated secrets not yet used, revoked or pruned. */
+  activeDelegations(): number {
+    return this.#delegations.size;
+  }
+
+  /** Whether an approver is Jarl acting under a grant; human principals start with `local:`. */
+  isDelegated(principal: string): boolean {
+    return principal.startsWith(DELEGATE_PREFIX);
+  }
+
+  /**
+   * The principal behind a valid approval secret on the request; throws 403 otherwise. Without a
+   * `scope` only a human's secret is accepted. A route that passes one, built from its own
+   * records and never from the request, also accepts a delegated secret for exactly that scope.
+   * That secret is spent here, before the caller acts, so neither a concurrent request nor a
+   * refusal later in the route leaves it usable.
+   */
+  require(req: FastifyRequest, scope?: ApprovalScope): string {
     const raw = req.headers[APPROVAL_HEADER];
     const secret = Array.isArray(raw) ? raw[0] : raw;
-    const session = secret ? this.#sessions.get(sha256(secret).toString("hex")) : undefined;
-    if (!session || session.expiresAt <= this.#now().getTime()) {
-      throw new ApiError(
-        403,
-        "approval_required",
-        `approvals need a valid ${APPROVAL_HEADER} approval secret (POST /v1/approval-session with the pairing code from the server terminal)`,
-      );
+    const hash = secret ? sha256(secret).toString("hex") : "";
+    const session = this.#sessions.get(hash);
+    if (session && session.expiresAt > this.#now().getTime()) return session.principal;
+    this.#pruneDelegations();
+    const delegation = scope && this.#delegations.get(hash);
+    if (
+      delegation &&
+      delegation.action === scope.action &&
+      delegation.projectId === scope.projectId &&
+      delegation.subjectId === scope.subjectId
+    ) {
+      this.#delegations.delete(hash);
+      return delegation.principal;
     }
-    return session.principal;
+    throw new ApiError(
+      403,
+      "approval_required",
+      `approvals need a valid ${APPROVAL_HEADER} approval secret (POST /v1/approval-session with the pairing code from the server terminal)`,
+    );
+  }
+
+  #pruneDelegations(): void {
+    const now = this.#now().getTime();
+    for (const [hash, d] of this.#delegations)
+      if (d.expiresAt <= now) this.#delegations.delete(hash);
   }
 }
 

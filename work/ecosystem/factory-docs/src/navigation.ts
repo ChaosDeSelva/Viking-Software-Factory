@@ -93,6 +93,7 @@ export const NAV: Readonly<Record<AppId, readonly NavScreen[]>> = {
     top("in-progress", "In progress", "Decide"),
     top("quality-approvals", "Quality & approvals", "Decide"),
     top("autonomy", "Autonomy", "Decide"),
+    top("jarl", "Jarl", "Decide"),
     action("new-work", "New work"),
     bottom("notifications", "Notifications"),
     bottom("documents", "Documents"),

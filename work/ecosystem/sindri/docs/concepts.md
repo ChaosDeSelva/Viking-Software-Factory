@@ -14,9 +14,11 @@
 
 **Director.** The LLM backed component that classifies a request, retrieves project context and drafts a spec through a provider neutral interface. Output is advisory and validated. It asks only blocking questions. Every call is recorded in `director_runs`.
 
-**Spec.** A versioned document with structured sections whose claims cite sources. Status flows draft, review, approved. Revising creates a new version; approving one supersedes its predecessor. Approval is refused while blocking questions remain. An approved version is immutable.
+**Jarl.** Takes a request in plain words from Claude Code, Codex or Heimdall and moves it through the factory as a job, asking the operator when it needs an answer. In a project the operator has granted, it can also approve its own job's spec and plan when the Steward recommends it. A flagged or revised one always needs the operator. A grant expires after 30 days and can be revoked at any time. See [jarl.md](jarl.md).
 
-**Knowledge.** Sourced claims about the project with a confidence. Entries are retracted or superseded, never edited; history is kept.
+**Spec.** A versioned document with structured sections whose claims cite sources. Status flows draft, review, approved. Revising creates a new version; approving one supersedes its predecessor. Approval is refused while blocking questions remain. The operator approves, or Jarl does for its own job in a granted project. An approved version is immutable.
+
+**Knowledge.** Sourced claims about the project with a confidence. Entries are retracted or superseded, never edited; history is kept. For accepted Steward guidance that needs the approval code.
 
 **Evidence.** Immutable records of what happened in a run (exit codes, test logs, diffs, Brokkr verification reports). Completion is judged on evidence only. See ADR-005 and ADR-006.
 

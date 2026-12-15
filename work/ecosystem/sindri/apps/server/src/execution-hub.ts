@@ -144,6 +144,11 @@ export class ExecutionHub {
     return ids;
   }
 
+  /** Whether a connection to the configured Mimir was made and is still the one in use. */
+  get connected(): boolean {
+    return this.#conn !== undefined;
+  }
+
   get closed(): boolean {
     return this.#closed;
   }

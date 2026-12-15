@@ -13,7 +13,6 @@ import {
   Field,
   Id,
   InfoHint,
-  Input,
   KeyValue,
   Page,
   PageHeader,
@@ -29,6 +28,7 @@ import {
   type Column,
 } from "@factory/ui";
 import { useHeimdall } from "../app/context";
+import { CodeInput } from "../components/CodeInput";
 import { sindriDecisionLogHref } from "../lib/apps";
 import { LearnMore, Reasons, Status } from "../components/app";
 import type { R } from "../lib/api";
@@ -864,7 +864,7 @@ export function AutonomyAllPage() {
       <Card
         title="Decision types"
         term="Decision type"
-        description="Each type starts as a recommendation you accept, change or reject. Switch a type to automatic once its track record is good. Approvals are never automatic."
+        description="Each type starts as a recommendation you accept, change or reject. Switch a type to automatic once its track record is good. The steward never approves by itself; what Jarl may approve is set per project on the Jarl page."
         flush
       >
         <DataTable
@@ -1007,7 +1007,7 @@ export function FeedbackGraphSection({
         <Callout tone="warning">Feedback Graph: {String(data.error)}</Callout>
       )}
       <Field label="Feedback Graph project key">
-        <Input
+        <CodeInput
           value={key}
           placeholder={link?.projectKey ?? "project key"}
           onChange={(e) => setKey(e.target.value)}

@@ -1,8 +1,10 @@
 import { NewEntrySchema, type KnowledgeEntry, type SourceRef } from "@sindri/knowledge";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import type { ApprovalAuthority } from "../approval.js";
 import { ApiError, notFound, parseBody } from "../errors.js";
 import type { Services } from "../services.js";
+import { stewardOf } from "./steward.js";
 
 const EntryBody = NewEntrySchema.extend({
   createdBy: z.string().trim().min(1).max(200).default("user"),
@@ -10,7 +12,7 @@ const EntryBody = NewEntrySchema.extend({
 const AddBody = EntryBody.extend({ projectId: z.string().min(1) });
 const Retract = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
 
-export function knowledgeRoutes(app: FastifyInstance, s: Services) {
+export function knowledgeRoutes(app: FastifyInstance, s: Services, approvals: ApprovalAuthority) {
   /** Human labels for source refs. */
   const label = (ref: SourceRef): string => {
     if ("url" in ref) return ref.url;
@@ -29,6 +31,13 @@ export function knowledgeRoutes(app: FastifyInstance, s: Services) {
     if (!e) throw notFound("knowledge entry");
     return e;
   };
+
+  /**
+   * Whether a person accepted this entry as Steward guidance with the approval secret. Approval
+   * recommendations rest on it, so the API token alone must not take it away.
+   */
+  const isAcceptedGuidance = (e: KnowledgeEntry): boolean =>
+    stewardOf(app)?.store.guidanceEntryIds(e.projectId).has(e.id) ?? true;
 
   app.get<{ Querystring: { projectId?: string; q?: string } }>("/v1/knowledge", (req) => {
     const q = parseBody(
@@ -52,6 +61,7 @@ export function knowledgeRoutes(app: FastifyInstance, s: Services) {
   app.post<{ Params: { id: string } }>("/v1/knowledge/:id/retract", (req) => {
     const body = parseBody(Retract, req.body);
     const e = requireEntry(req.params.id);
+    if (isAcceptedGuidance(e)) approvals.require(req);
     if (e.validity === "retracted")
       throw new ApiError(409, "invalid_state", "entry is already retracted");
     return { entry: view(s.knowledge.knowledge.retract(e.id, body.reason)) };
@@ -60,6 +70,7 @@ export function knowledgeRoutes(app: FastifyInstance, s: Services) {
   app.post<{ Params: { id: string } }>("/v1/knowledge/:id/supersede", (req, reply) => {
     const body = parseBody(EntryBody, req.body);
     const e = requireEntry(req.params.id);
+    if (isAcceptedGuidance(e)) approvals.require(req);
     if (e.validity !== "valid")
       throw new ApiError(
         409,

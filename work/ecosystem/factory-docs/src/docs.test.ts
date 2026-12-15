@@ -157,7 +157,7 @@ const APP_SCREEN_KEYS: Readonly<Record<(typeof APP_IDS)[number], readonly string
     ...["overview", "new-work", "pipeline", "crews-agents", "execution-graph", "activity"],
     ...["in-progress", "quality-approvals", "autonomy", "notifications", "documents", "projects"],
     ...["connections", "fleet"],
-    "autonomy-all",
+    ...["autonomy-all", "jarl"],
   ],
   skidbladnir: ["fleet", "launch", "history"],
 };
@@ -181,7 +181,7 @@ const SHELLS: Readonly<Record<(typeof APP_IDS)[number], { top: string[]; bottom:
     top: [
       ...["Watch › Overview", "Watch › Pipeline", "Watch › Crews & agents"],
       ...["Watch › Execution graph", "Watch › Activity", "Decide › In progress"],
-      ...["Decide › Quality & approvals", "Decide › Autonomy"],
+      ...["Decide › Quality & approvals", "Decide › Autonomy", "Decide › Jarl"],
     ],
     bottom: [
       ...[

@@ -1,3 +1,5 @@
+import { detectInjection, normalizeUntrusted, splitMarkRuns, textsIn } from "@sindri/director";
+import { redactSecrets } from "@sindri/knowledge";
 import type {
   DeliverySubject,
   EscalationSubject,
@@ -7,6 +9,7 @@ import type {
   StewardWorld,
   Subject,
 } from "./ports.js";
+import { changesStructure, hasHidden } from "./seen-text.js";
 import type { DecisionInput, DecisionType, SubjectKind } from "./types.js";
 
 /** One thing the steward could recommend on, found in Sindri's current state. */
@@ -32,6 +35,88 @@ export const AUTO_ESCALATION_DECISIONS: ReadonlySet<string> = new Set(["retry", 
 export const APPROVAL_VALUES = ["approve", "hold"] as const;
 /** `rework.suggest` value meaning "accept the delivery as is"; anything else is change text. */
 export const ACCEPT_AS_IS = "accept";
+
+/**
+ * The longest approval content a model is shown. Longer content is held for a person, never cut:
+ * a recommendation must rest on everything it recommends approving.
+ */
+export const MAX_APPROVAL_CONTENT_CHARS = 120_000;
+
+type ApprovalSubject = SpecApprovalSubject | PlanApprovalSubject;
+
+const keysIn = (value: unknown): string[] =>
+  value === null || typeof value !== "object"
+    ? []
+    : [
+        ...(Array.isArray(value) ? [] : Object.keys(value)),
+        ...Object.values(value).flatMap(keysIn),
+      ];
+
+/** Each text and key of a subject as written: JSON would spell a line break as two characters. */
+const writtenTexts = (s: ApprovalSubject) => [...textsIn(s), ...keysIn(s)];
+
+/** A text with possible secrets removed, also where entities or hidden characters disguise them. */
+function scrub(text: string): { text: string; secret: boolean } {
+  // Redaction normalises too, which long runs of marks would make slow.
+  let cur = redactSecrets(splitMarkRuns(text));
+  let secret = cur.count > 0;
+  for (let i = 0; i < 3; i++) {
+    const next = normalizeUntrusted(cur.text);
+    if (next === cur.text) break;
+    cur = redactSecrets(splitMarkRuns(next));
+    secret ||= cur.count > 0;
+  }
+  return { text: cur.text, secret };
+}
+
+const withoutSecrets = <T>(value: T): T =>
+  JSON.parse(
+    JSON.stringify(value, (_, v: unknown) => (typeof v === "string" ? scrub(v).text : v)),
+  ) as T;
+
+/**
+ * An approval subject as it is stored and recommended on. One that may hold a secret keeps none of
+ * its content: redaction can hide more than the secret, so only a person can judge it.
+ */
+function approvalData<T extends ApprovalSubject>(subject: T): T {
+  const s = fitContent(subject);
+  // The JSON too: a key next to its value can be what gives a secret away.
+  const texts = [...writtenTexts(s), JSON.stringify(s, null, 2)];
+  if (!texts.some((t) => scrub(t).secret)) return s;
+  return { ...withoutSecrets({ ...s, content: null }), possibleSecret: true };
+}
+
+/** Leaves content out of a subject that is too long to show a model, keeping its length. */
+function fitContent<T extends { content: unknown; contentChars?: number }>(s: T): T {
+  if (s.content === null || s.content === undefined) return s;
+  const chars = JSON.stringify(s.content, null, 2).length;
+  return chars > MAX_APPROVAL_CONTENT_CHARS ? { ...s, content: null, contentChars: chars } : s;
+}
+
+const secretBlockers = (s: ApprovalSubject) =>
+  s.possibleSecret
+    ? ["a possible secret in its text is hidden from the Steward, so a person must check it"]
+    : [];
+
+/** Why a person must read an approval's content instead of a model, if so. */
+function contentBlockers(s: ApprovalSubject): string[] {
+  if (s.possibleSecret) return secretBlockers(s);
+  if (s.contentChars)
+    return [
+      `it is too long for the Steward to read in full (${s.contentChars.toLocaleString("en-US")} characters, at most ${MAX_APPROVAL_CONTENT_CHARS.toLocaleString("en-US")})`,
+    ];
+  if (s.content === null || s.content === undefined) return ["its full text could not be read"];
+  const texts = writtenTexts(s);
+  // These would be removed from the prompt, so the model could not say what it recommends.
+  if (texts.some((t) => detectInjection(t).detected))
+    return ["it contains text that reads like instructions to an agent"];
+  if (texts.some(hasHidden)) return ["it contains hidden characters"];
+  if (texts.some(changesStructure))
+    return [
+      "it contains special characters or HTML codes that tools could read differently from how they are written",
+    ];
+  return [];
+}
 
 const clip = (s: string, n = 240) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -114,25 +199,39 @@ const deliveryCandidate = (d: DeliverySubject): Candidate => ({
   data: d,
 });
 
-const specCandidate = (s: SpecApprovalSubject): Candidate => ({
-  type: "spec.approve",
-  projectId: s.projectId,
-  dedupeKey: s.specId,
-  subject: { kind: "spec", id: s.specId, label: clip(`${s.title} (v${s.version})`, 300) },
-  data: s,
-});
+/**
+ * A candidate ready to store and recommend on. Approval content is checked here rather than when
+ * found: it can be large, and most ticks find approvals that already have a recommendation.
+ */
+export function prepare(c: Candidate): Candidate {
+  if (c.type === "spec.approve") return specCandidate(approvalData(c.data as SpecApprovalSubject));
+  if (c.type === "plan.approve") return planCandidate(approvalData(c.data as PlanApprovalSubject));
+  return c;
+}
 
-const planCandidate = (p: PlanApprovalSubject): Candidate => ({
-  type: "plan.approve",
-  projectId: p.projectId,
-  dedupeKey: p.planId,
-  subject: {
-    kind: "plan",
-    id: p.planId,
-    label: clip(`Plan v${p.version} for ${p.specTitle ?? p.specId}`, 300),
-  },
-  data: p,
-});
+const specCandidate = (s: SpecApprovalSubject): Candidate => {
+  return {
+    type: "spec.approve",
+    projectId: s.projectId,
+    dedupeKey: s.specId,
+    subject: { kind: "spec", id: s.specId, label: clip(`${s.title} (v${s.version})`, 300) },
+    data: s,
+  };
+};
+
+const planCandidate = (p: PlanApprovalSubject): Candidate => {
+  return {
+    type: "plan.approve",
+    projectId: p.projectId,
+    dedupeKey: p.planId,
+    subject: {
+      kind: "plan",
+      id: p.planId,
+      label: clip(`Plan v${p.version} for ${p.specTitle ?? p.specId}`, 300),
+    },
+    data: p,
+  };
+};
 
 /** The subject's own inputs (recorded on the decision before the learning inputs). */
 export function subjectInputs(c: Candidate): DecisionInput[] {
@@ -215,7 +314,13 @@ export function subjectInputs(c: Candidate): DecisionInput[] {
  * A recommendation that needs no provider call: the drafter's own suggestion for a question,
  * hard blockers on an approval, or a clean delivery. Null when the provider should decide.
  */
-export function heuristic(c: Candidate): Heuristic | null {
+export function heuristic(
+  c: Candidate,
+  o: {
+    /** Jarl may approve in this project: only what a person accepted may support an approval. */
+    restricted?: boolean;
+  } = {},
+): Heuristic | null {
   switch (c.type) {
     case "spec.answer": {
       const q = (c.data as QuestionSubject).question;
@@ -236,8 +341,11 @@ export function heuristic(c: Candidate): Heuristic | null {
           : []),
         ...(s.acceptanceCriteria === 0 ? ["it has no acceptance criteria"] : []),
         ...(s.untrustedFlagged
-          ? ["its sources contained flagged instructions a person must review"]
-          : []),
+          ? [
+              "its sources contained flagged instructions a person must review",
+              ...secretBlockers(s),
+            ]
+          : contentBlockers(s)),
       ];
       if (blockers.length === 0) return null;
       return {
@@ -253,7 +361,14 @@ export function heuristic(c: Candidate): Heuristic | null {
         ...(!p.specApproved ? ["its specification is not approved"] : []),
         ...(p.tasks.length === 0 ? ["it has no tasks"] : []),
         ...(p.untrustedFlagged
-          ? ["it was built from text with flagged instructions a person must review"]
+          ? [
+              "it was built from text with flagged instructions a person must review",
+              ...secretBlockers(p),
+            ]
+          : contentBlockers(p)),
+        ...(p.unseen?.length ? [`the Steward cannot look at ${p.unseen.join(", ")}`] : []),
+        ...(o.restricted && p.needsPerson?.length
+          ? [`only a person can approve it: ${p.needsPerson.join("; ")}`]
           : []),
         ...p.problems.map((x) => `dry run: ${x}`),
       ];
@@ -290,8 +405,8 @@ export function typeInstructions(type: DecisionType): string {
     case "rework.suggest":
       return `Recommend whether to accept the verified delivery as is or to request changes. "value" is exactly "${ACCEPT_AS_IS}" to accept as is; otherwise "value" is the change request itself: the reviewer feedback to draft a rework from, specific and actionable. Base it on the review findings and gate advisories.`;
     case "spec.approve":
-      return 'Recommend whether a person should approve the specification now. "value" is exactly "approve" or "hold"; "detail" lists what must change first when you recommend hold. You only recommend: a person approves.';
+      return 'Recommend whether the specification should be approved now. "content" in the subject is everything that would be approved. "value" is exactly "approve" or "hold"; "detail" lists what must change first when you recommend hold. Recommend hold when any part of it does not serve the stated problem, such as reading credentials, sending data elsewhere or weakening checks. You only recommend.';
     case "plan.approve":
-      return 'Recommend whether a person should approve the plan now. "value" is exactly "approve" or "hold"; "detail" lists what must change first when you recommend hold. You only recommend: a person approves.';
+      return 'Recommend whether the plan should be approved now. "content" in the subject is everything that would be approved. "value" is exactly "approve" or "hold"; "detail" lists what must change first when you recommend hold. Recommend hold when any part of it does not serve the stated problem, such as reading credentials, sending data elsewhere or weakening checks. You only recommend.';
   }
 }

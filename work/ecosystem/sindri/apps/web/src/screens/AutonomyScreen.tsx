@@ -255,8 +255,9 @@ function StewardPanel() {
                 </h3>
                 <p className="text-sm text-muted">
                   Every type starts by recommending; you accept, change or reject. Switch a type to
-                  automatic once its track record is good. Approvals are never automatic. Changing a
-                  mode needs the approval pairing code.
+                  automatic once its track record is good. The steward never approves anything by
+                  itself; Jarl can accept its spec and plan approvals in projects where you granted
+                  that. Changing a mode needs the approval pairing code.
                 </p>
               </div>
               {unlocked ? null : (
@@ -350,7 +351,7 @@ function TypeRow(props: { t: StewardType; disabled: boolean; onMode: (mode: stri
         </select>
         {t.autoAllowed ? null : (
           <p id={`${id}-hint`} className="mt-1 max-w-48 text-xs text-muted">
-            Auto is not available: this is an approval, which always needs you.
+            Auto is not available: approvals need you, or Jarl where you granted it.
           </p>
         )}
       </td>

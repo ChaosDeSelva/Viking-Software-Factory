@@ -12,9 +12,11 @@ import { openPlanner, type Planner } from "@sindri/planner";
 import { gitRepoReader } from "./repo-reader.js";
 import { ReviewMirror, type ReviewMirrorService } from "./review-mirror.js";
 import { S6DeliveryService, type DeliveryService } from "./delivery-service.js";
+import { ApiError } from "./errors.js";
 import { ExecutionHub } from "./execution-hub.js";
 import { brokkrHome } from "./execution-profile.js";
 import { executionStatuses } from "./queries.js";
+import { isLoopbackHostHeader } from "./security.js";
 import { FINAL_STATUSES } from "./statuses.js";
 import type { ServiceOptions, Services } from "./services.js";
 import { effectiveProvider, type Settings } from "./settings.js";
@@ -70,6 +72,12 @@ export interface Factory {
   resume(): Promise<void>;
   /** After a settings change: re-attach runs when the Mimir target changed (review m2). */
   settingsChanged(): Promise<void>;
+  /**
+   * Whether a verified execution's checks are still to come: being assessed now, or not yet
+   * assessed and not failed (after a restart the resume assesses it). False for other statuses,
+   * and while Mimir is not configured or blocked, since no checks can run then.
+   */
+  assessmentPending(executionId: string, status: string): boolean;
   /** Stops the resume retry timer. */
   close(): void;
 }
@@ -94,27 +102,23 @@ export function backfillAssessmentClaims(db: Services["db"]): void {
   ]);
 }
 
-/**
- * Claims the settle assessment of an execution at its current settle point (the last event row).
- * False when it was already claimed: assessment is idempotent per execution and settle point.
- */
-export function claimSettleAssessment(
-  db: Services["db"],
-  executionId: string,
-  now: () => Date,
-): boolean {
-  const seq =
+/** An execution's settle point: its last event row. */
+function settlePoint(db: Services["db"], executionId: string): number {
+  return (
     (
       db
         .prepare("SELECT MAX(rowid) AS seq FROM execution_events WHERE execution_id = ?")
         .get(executionId) as { seq: number | null }
-    ).seq ?? 0;
+    ).seq ?? 0
+  );
+}
+
+/** Whether the settle assessment of an execution at that settle point has finished. */
+function assessedAt(db: Services["db"], executionId: string, seq: number): boolean {
   return (
     db
-      .prepare(
-        "INSERT OR IGNORE INTO quality_assessments (execution_id, settle_seq, assessed_at) VALUES (?, ?, ?)",
-      )
-      .run(executionId, seq, now().toISOString()).changes === 1
+      .prepare("SELECT 1 FROM quality_assessments WHERE execution_id = ? AND settle_seq = ?")
+      .get(executionId, seq) !== undefined
   );
 }
 
@@ -151,6 +155,7 @@ export function createFactory(o: ServiceOptions & FactoryOptions, s: Services): 
     ...(o.mimirFetch ? { mimirFetch: o.mimirFetch } : {}),
     onRunError(executionId, err) {
       o.onRunError?.(executionId, err);
+      if (tokenMissing(err)) return scheduleRetry();
       if (!(err instanceof TypeError || (isMimirError(err) && err.status >= 500))) return;
       const waiting = s.db
         .prepare(
@@ -165,21 +170,49 @@ export function createFactory(o: ServiceOptions & FactoryOptions, s: Services): 
     onSettled: (executionId, status) => settleAssessment(executionId, status),
     now,
   });
+  /** Executions assessed right now, and those whose assessment failed since the start. */
+  const assessing = new Set<string>();
+  /** Whether the settings name a Mimir this server may use; without one no checks can run. */
+  const mimirSet = () => {
+    const base = hub.mimirBaseUrl();
+    const st = s.settings.get();
+    return (
+      base !== null &&
+      Boolean(st.mimirTokenSecret) &&
+      !(st.localOnly && !isLoopbackHostHeader(new URL(base).host))
+    );
+  };
+  /** Mimir is set, and only its token is not in the secret store (it may be added back). */
+  const tokenMissing = (err: unknown) =>
+    err instanceof ApiError && err.code === "mimir_unavailable" && mimirSet();
+  const assessFailed = new Set<string>();
   async function settleAssessment(executionId: string, status: string): Promise<void> {
-    if (status !== "verified_pending_review") return;
-    if (!claimSettleAssessment(s.db, executionId, now)) return;
+    if (status !== "verified_pending_review" || assessing.has(executionId)) return;
+    const seq = settlePoint(s.db, executionId);
+    if (assessedAt(s.db, executionId, seq)) return;
+    // Recorded once the checks are done, so a crash halfway has the next start do them again.
+    assessing.add(executionId);
     try {
       await delivery.assess(executionId);
+      s.db
+        .prepare(
+          "INSERT OR IGNORE INTO quality_assessments (execution_id, settle_seq, assessed_at) VALUES (?, ?, ?)",
+        )
+        .run(executionId, seq, now().toISOString());
+      assessFailed.delete(executionId);
       hub.emit({ type: "quality_assessed", executionId });
     } catch (err) {
-      // Release the claim so the next startup (or settle) tries again.
-      s.db.prepare("DELETE FROM quality_assessments WHERE execution_id = ?").run(executionId);
       o.onRunError?.(executionId, err);
+      // Nothing was checked yet: the checks run once the token is back.
+      if (tokenMissing(err)) return scheduleRetry();
+      assessFailed.add(executionId);
       hub.emit({
         type: "quality_failed",
         executionId,
         message: err instanceof Error ? err.name : "error",
       });
+    } finally {
+      assessing.delete(executionId);
     }
   }
   const provider = (): LlmProvider => {
@@ -215,21 +248,38 @@ export function createFactory(o: ServiceOptions & FactoryOptions, s: Services): 
     }, retryMs);
     retryTimer.unref();
   };
+  /** Whether any run still has to go on or be checked. */
+  const unfinished = () =>
+    executionStatuses(s.db).some(
+      (e) =>
+        !FINAL_STATUSES.has(e.status) ||
+        (e.status === "verified_pending_review" &&
+          !assessedAt(s.db, e.id, settlePoint(s.db, e.id))),
+    );
+  /** Asked again after each wait: once closed, the database is closed too. */
+  const ended = () => closed || hub.closed;
   async function resume(): Promise<void> {
-    if (closed || hub.closed) return;
+    if (ended()) return;
     let conn;
     try {
       conn = await hub.connection();
-    } catch {
-      return; // Mimir not configured (or blocked by local-only): nothing to resume.
+    } catch (err) {
+      // Not configured (or blocked by local-only): a settings change resumes. But the token may
+      // be added to the secret store at any time, and nothing tells the server. A store that
+      // refuses is not asked again: a locked keychain may prompt its owner each time.
+      if (!ended() && tokenMissing(err) && unfinished()) scheduleRetry();
+      return;
     }
+    if (ended()) return;
     try {
       await conn.facade.capabilities();
     } catch {
       scheduleRetry(); // Configured but unreachable: try again later.
       return;
     }
+    if (ended()) return;
     for (const e of executionStatuses(s.db)) {
+      if (ended()) return;
       try {
         if (!FINAL_STATUSES.has(e.status)) await hub.ensureRunning(e.id);
         else await settleAssessment(e.id, e.status);
@@ -239,8 +289,10 @@ export function createFactory(o: ServiceOptions & FactoryOptions, s: Services): 
     }
   }
   async function settingsChanged(): Promise<void> {
+    // Without a connection before, the runs wait since the start or since Mimir was taken out.
+    const waiting = !hub.connected;
     const stopped = await hub.reconfigure();
-    if (stopped.length > 0) await resume();
+    if (waiting || stopped.length > 0 || !hub.connected) await resume();
   }
   return {
     planner,
@@ -249,6 +301,16 @@ export function createFactory(o: ServiceOptions & FactoryOptions, s: Services): 
     reviewMirror,
     resume,
     settingsChanged,
+    assessmentPending(executionId, status) {
+      if (status !== "verified_pending_review") return false;
+      if (assessing.has(executionId)) return true;
+      if (assessFailed.has(executionId) || !mimirSet()) return false;
+      return (
+        s.db
+          .prepare("SELECT 1 FROM quality_assessments WHERE execution_id = ? LIMIT 1")
+          .get(executionId) === undefined
+      );
+    },
     close() {
       closed = true;
       if (retryTimer) clearTimeout(retryTimer);

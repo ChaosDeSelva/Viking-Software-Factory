@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { detectInjection, textsIn } from "@sindri/director";
 import { SindriError } from "@sindri/knowledge";
+import type { Plan } from "@sindri/planner";
 import type {
   ActionContext,
   ApplyResult,
@@ -35,6 +37,31 @@ export interface StewardWorldOptions {
 const OPEN_SPEC = new Set(["draft", "review"]);
 const latestOf = <T extends { version: number }>(versions: readonly T[]): T | undefined =>
   versions.reduce<T | undefined>((a, b) => (!a || b.version > a.version ? b : a), undefined);
+
+/**
+ * Everything approving a plan approves. Each task is kept whole except for Brokkr's selection
+ * record (digests and scores), of which the checks the task must pass are what matters here.
+ */
+function planContent(plan: Plan, spec: Specification | undefined) {
+  return {
+    ...(spec
+      ? {
+          specification: {
+            title: spec.title,
+            problem: spec.body.problem,
+            acceptanceCriteria: spec.body.acceptanceCriteria,
+          },
+        }
+      : {}),
+    tasks: plan.tasks.map(({ harnessSelection, ...task }) => ({
+      ...task,
+      checks: harnessSelection?.harnesses.flatMap((h) => h.checks) ?? [],
+    })),
+    workerPolicy: plan.workerPolicy ?? "factory-default",
+    ...(plan.guidance ? { guidance: plan.guidance } : {}),
+    ...(plan.work ? { work: plan.work } : {}),
+  };
+}
 
 /**
  * The steward's view of Sindri, over the server's services. Actions use the code paths an
@@ -187,6 +214,7 @@ export class ServerStewardWorld implements StewardWorld {
             .map((a) => a.text),
           untrustedFlagged: flagged,
           unverifiedClaims: unverified,
+          content: sp.body,
         });
       }
     return out;
@@ -216,6 +244,9 @@ export class ServerStewardWorld implements StewardWorld {
             problems: [],
             // Same lineage-wide answer the planner's approve gate uses.
             untrustedFlagged: planner.lineageFlagged(latest.lineageId),
+            content: planContent(latest, spec),
+            unseen: (latest.work?.images ?? []).map((i) => `context image ${i.name}`),
+            ...(latest.needsPerson ? { needsPerson: latest.needsPerson.reasons } : {}),
           });
         }
     return out;
@@ -382,6 +413,7 @@ export class ServerStewardWorld implements StewardWorld {
    * answer added is removed, on a new version of the lineage (versions are immutable history).
    * Refused once the answered version, or a later one, was approved or planned.
    */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- part of the port; a rollback records no actor
   async revertAnswer(applied: Record<string, unknown>, ctx: ActionContext): Promise<void> {
     const lineageId = String(applied["lineageId"] ?? "");
     const answeredVersion = Number(applied["answeredVersion"] ?? 0);
@@ -422,11 +454,10 @@ export class ServerStewardWorld implements StewardWorld {
     this.#s.director().recordRevision(
       latest.id,
       revised.id,
-      JSON.stringify({
-        rollback: `steward rollback by ${ctx.actor}`,
-        openQuestions,
-        constraints,
-      }),
+      // Entries one by one: two harmless entries can read like one instruction when joined.
+      textsIn([openQuestions, constraints])
+        .filter((t) => detectInjection(t).detected)
+        .join("\n"),
     );
   }
 

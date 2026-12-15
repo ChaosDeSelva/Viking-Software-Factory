@@ -111,7 +111,7 @@ A **PR review** delivery has _Review_ (verdict, summary, findings to include, ex
 What the project has learned. Group: Ship & learn.
 
 - _Delivery knowledge proposals_: facts suggested from an exported delivery's evidence. Generate, then accept or reject (pairing code).
-- _Valid knowledge_: entries in use, with their sources and history. Retract or supersede; entries are never edited.
+- _Valid knowledge_: entries in use, with their sources and history. Retract or supersede; entries are never edited. For guidance you accepted from the steward, both need the pairing code, and a replacement is ordinary knowledge, not guidance.
 - _Add knowledge_: add a fact with a source.
 
 ## {{label:sindri.autonomy}}
@@ -132,7 +132,7 @@ Use the gear at the right end of the top bar to change how the selected project 
 - _Feedback Graph_: whether lessons are linked (automatically, by you, or not), the lessons in use, and an override of the Feedback Graph project key.
 - _Guidance_: standing notes for this project's research and review agents (at most 16 KB) and its default skills. **Save guidance** applies to plans proposed afterwards.
 - _Repository & index_: **Bootstrap** the project and search its index (docs, ADRs, manifests); _Repository signals_, what Sindri noticed about the repository; and _Why this harness?_, which explains which harness and skills a plan would pick for a task you describe.
-- _Danger zone_: **Delete project data** (index, inbox, specs, knowledge; the repository is not touched). Type the project name to confirm. A project with recorded evidence can only be deleted by also erasing it: tick the box, type `ERASE EVIDENCE` and unlock with the pairing code.
+- _Danger zone_: **Delete project data** (index, inbox, specs, knowledge; the repository is not touched). Type the project name to confirm. Jarl's open jobs there are stopped first, and Jarl takes no messages for the project meanwhile. A project with recorded evidence can only be deleted by also erasing it: tick the box, type `ERASE EVIDENCE` and unlock with the pairing code.
 
 ## {{label:sindri.projects}}
 
@@ -147,7 +147,7 @@ Installed harnesses (global): each one's manifest (task types, required and opti
 The steward for every project (global).
 
 - _Steward_: running or paused, and the Feedback Graph connection. **Pause** stops new recommendations; your own decisions still work. Heimdall's {{screen:heimdall.autonomy-all}} has the same pause and resume.
-- _Decision types_: the mode per type (Off, Recommend, Automatic) with decided, accuracy, accepted, changed, rejected and rolled-back counts. Changing a mode needs the pairing code. Approvals can never be Automatic.
+- _Decision types_: the mode per type (Off, Recommend, Automatic) with decided, accuracy, accepted, changed, rejected and rolled-back counts. Changing a mode needs the pairing code. Approvals can never be Automatic. A [Jarl grant](/docs/operator-guide#hand-work-to-jarl) is separate: it lets Jarl approve the spec and plan of its own jobs in one project.
 
 ## {{label:sindri.settings}}
 

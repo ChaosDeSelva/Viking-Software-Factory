@@ -17,7 +17,7 @@ import type { Services } from "../services.js";
 export const realOr = (p: string): string => {
   const abs = resolve(p);
   try {
-    return realpathSync(abs);
+    return realpathSync.native(abs);
   } catch {
     const parent = dirname(abs);
     return parent === abs ? abs : join(realOr(parent), basename(abs));
@@ -32,7 +32,7 @@ const CreateProject = z.strictObject({
 /** The resolved directory, or null when the path is not an existing directory. */
 const realDir = (p: string): string | null => {
   try {
-    const real = realpathSync(p);
+    const real = realpathSync.native(p);
     return statSync(real).isDirectory() ? real : null;
   } catch {
     return null;

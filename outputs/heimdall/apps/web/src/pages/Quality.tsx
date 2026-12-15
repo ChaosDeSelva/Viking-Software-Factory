@@ -347,7 +347,7 @@ export function QualityPage() {
                   headingLevel={3}
                   flush
                   actions={
-                    <>
+                    <div className="flex flex-wrap items-center gap-2">
                       <RunStatus
                         execution={e.execution}
                         deliveries={scope.deliveries}
@@ -374,7 +374,7 @@ export function QualityPage() {
                           Inspect delivery & patch
                         </Button>
                       )}
-                    </>
+                    </div>
                   }
                 >
                   <DataTable

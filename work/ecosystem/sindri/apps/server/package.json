@@ -21,12 +21,13 @@
     "test:acceptance": "vitest run --config vitest.acceptance.config.ts"
   },
   "dependencies": {
-    "@factory/docs": "file:../../vendor/factory/factory-docs-0.1.21.tgz",
+    "@factory/docs": "file:../../vendor/factory/factory-docs-0.1.22.tgz",
     "@sindri/delivery": "workspace:*",
     "@sindri/director": "workspace:*",
     "@sindri/feedback-graph": "workspace:*",
     "@sindri/harnesses": "workspace:*",
     "@sindri/intake": "workspace:*",
+    "@sindri/jarl": "workspace:*",
     "@sindri/knowledge": "workspace:*",
     "@sindri/mimir-client": "workspace:*",
     "@sindri/planner": "workspace:*",

@@ -16,6 +16,7 @@ import {
   allowedValues,
   AUTO_ESCALATION_DECISIONS,
   discover,
+  prepare,
   heuristic,
   subjectInputs,
   type Candidate,
@@ -26,6 +27,7 @@ import { jaccard, tokens } from "./similarity.js";
 import { StewardStore, type ListFilter, type StoredDecision } from "./store.js";
 import {
   APPROVAL_TYPES,
+  type ApprovalInputs,
   type Decision,
   type DecisionType,
   type Guidance,
@@ -62,6 +64,12 @@ export interface StewardOptions {
   /** Consistent corrections that make a guidance proposal. Default 3. */
   correctionThreshold?: number;
   limits?: Partial<LearningLimits>;
+  /**
+   * What approval recommendations of a project may rest on; asked for each one. Default: all. An
+   * error or an unknown answer counts as "accepted_guidance". Where an agent may accept these
+   * recommendations, nothing it or another agent can write should sway them.
+   */
+  approvalInputs?: (projectId: string) => ApprovalInputs;
   logger?: StewardLogger;
   /** Called after every provider call (cost accounting). */
   onProviderRun?: (run: {
@@ -236,14 +244,24 @@ export class Steward {
       );
     }
 
-    for (const c of candidates) {
+    const ready = new Map<Candidate, Candidate>();
+    const prepared = (c: Candidate) => {
+      if (!ready.has(c)) ready.set(c, prepare(c));
+      return ready.get(c)!;
+    };
+    for (const found of candidates) {
+      if (this.store.has(found.type, found.dedupeKey)) continue;
+      const c = prepared(found);
       const mode = this.store.mode(c.type);
       this.store.create({
         projectId: c.projectId,
         type: c.type,
         dedupeKey: c.dedupeKey,
         subject: c.subject,
-        context: c.data,
+        // The recommendation reads the content from the world; the decision keeps only the rest.
+        context: APPROVAL_TYPES.has(c.type)
+          ? { ...(c.data as object), content: undefined }
+          : c.data,
         mode: mode === "auto" ? "auto" : "recommend",
       });
     }
@@ -252,8 +270,10 @@ export class Steward {
     const maxCalls = this.#o.maxProviderCallsPerTick ?? 10;
     for (const d of this.store.pending()) {
       if (this.#closed || this.store.paused()) return;
-      const c = byKey.get(`${d.type}\u0000${d.dedupeKey}`);
-      if (!c || this.#busy.has(d.id)) continue;
+      const found = byKey.get(`${d.type}\u0000${d.dedupeKey}`);
+      if (!found || this.#busy.has(d.id)) continue;
+      if (d.recommendation.value && this.store.mode(d.type) !== "auto") continue;
+      const c = prepared(found);
       let cur: StoredDecision | undefined = d;
       if (!d.recommendation.value) {
         if (d.attempts >= (this.#o.maxAttempts ?? 3) || calls >= maxCalls) continue;
@@ -274,7 +294,9 @@ export class Steward {
     d: StoredDecision,
     c: Candidate,
   ): Promise<{ decision: StoredDecision | undefined; calledProvider: boolean }> {
-    const query = [c.subject.label, JSON.stringify(c.data)].join(" ");
+    // An approval's whole content would drown the words past decisions are matched on.
+    const query = [c.subject.label, JSON.stringify({ ...c.data, content: undefined })].join(" ");
+    const restricted = APPROVAL_TYPES.has(c.type) && this.#approvalInputs(c.projectId) !== "all";
     const learning = await gatherLearning({
       store: this.store,
       world: this.#o.world,
@@ -283,10 +305,11 @@ export class Steward {
       type: c.type,
       query,
       excludeId: d.id,
+      acceptedGuidanceOnly: restricted,
       ...(this.#o.limits ? { limits: this.#o.limits } : {}),
     });
     const inputs = [...subjectInputs(c), ...learningInputs(learning)];
-    const h = heuristic(c);
+    const h = heuristic(c, { restricted });
     // "Similar" compares subjects with subjects: the retrieval score also counts the subject's
     // JSON, which keeps even an identical past subject below any useful threshold.
     const subject = tokens(c.subject.label);
@@ -320,7 +343,7 @@ export class Steward {
     try {
       provider = this.#o.provider();
       const res = await provider.complete(
-        recommendationRequest(c, learning, c.type === "spec.answer" ? h : null),
+        recommendationRequest(c, learning, c.type === "spec.answer" ? h : null, { restricted }),
       );
       if (res.parsed === undefined)
         throw new ProviderError("invalid_output", "missing structured output", {
@@ -383,6 +406,18 @@ export class Steward {
           text: `Recommendation failed (attempt ${d.attempts + 1}): ${message}`,
         });
       return { decision: updated && this.store.get(d.id), calledProvider: true };
+    }
+  }
+
+  #approvalInputs(projectId: string): ApprovalInputs {
+    try {
+      return this.#o.approvalInputs ? this.#o.approvalInputs(projectId) : "all";
+    } catch (err) {
+      this.#o.logger?.warn("steward could not read what approvals may rest on", {
+        projectId,
+        err: errorText(err),
+      });
+      return "accepted_guidance";
     }
   }
 

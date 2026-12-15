@@ -2,7 +2,7 @@
 import { chromium } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { startHeimdall } from "../apps/server/main.mjs";
-import { fixture, installWorkKinds } from "./fixture.mjs";
+import { fixture, installJarl, installWorkKinds } from "./fixture.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,7 +91,7 @@ const page = await context.newPage();
 page.setDefaultTimeout(10000);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
-const TABS = ["Overview", "Pipeline", "Crews & agents", "Execution graph", "Activity", "In progress", "Quality & approvals", "Autonomy"];
+const TABS = ["Overview", "Pipeline", "Crews & agents", "Execution graph", "Activity", "In progress", "Quality & approvals", "Autonomy", "Jarl"];
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Project pages are top-bar links, global pages bottom-bar links; a count may follow the label.
 const nav = async (name) => {
@@ -152,6 +152,21 @@ const openProfile = async (name) => {
   await nav("Projects");
   await projectRow(name).getByRole("button", { name: "Execution profile" }).click();
   await inspector.getByRole("heading", { name: "Execution profile" }).waitFor();
+};
+/** A field for code: nothing rewrites what is typed, not even a substitution the browser offers. */
+const keepsTyping = async (field) => {
+  const found = await field.evaluate((el) => {
+    const swap = new InputEvent("beforeinput", { inputType: "insertReplacementText", data: "\u2014", bubbles: true, cancelable: true });
+    const typed = new InputEvent("beforeinput", { inputType: "insertText", data: "-", bubbles: true, cancelable: true });
+    return {
+      autocapitalize: el.getAttribute("autocapitalize"),
+      autocorrect: el.getAttribute("autocorrect"),
+      spellcheck: el.getAttribute("spellcheck"),
+      swapRefused: !el.dispatchEvent(swap),
+      typingRefused: !el.dispatchEvent(typed),
+    };
+  });
+  assert.deepEqual(found, { autocapitalize: "none", autocorrect: "off", spellcheck: "false", swapRefused: true, typingRefused: false }, String(field));
 };
 const runs = page.getByRole("region", { name: "Runs", exact: true }).first();
 const review = inspector.getByRole("button", { name: "Review profile change" });
@@ -340,13 +355,19 @@ try {
   await inspector.getByRole("button", { name: "Add check" }).click();
   assert.equal(await unavailable(review), true);
   await inspector.getByLabel("ID", { exact: true }).fill("test");
+  await inspector.getByRole("button", { name: "Add variable" }).click();
+  for (const name of ["ID", "Command", "Name", "Value", /^Working directory/, /^PATH additions/, /^Writable directories/])
+    await keepsTyping(inspector.getByLabel(name, { exact: true }));
+  assert.equal(await inspector.getByLabel("Label (optional)").getAttribute("spellcheck"), null, "prose keeps its spelling help");
+  await inspector.getByLabel("Command", { exact: true }).fill("node \u2014test");
+  await inspector.getByText(/"\u2014test" starts with a long dash, which macOS puts in place of two hyphens/).first().waitFor();
+  assert.equal(await unavailable(review), true);
   await inspector.getByLabel("Command", { exact: true }).fill("make test 'two words' | tee");
   await inspector.getByText('["make","test","two words","|","tee"]').waitFor();
   await inspector.getByText(/Run directly, not through a shell/).waitFor();
   await inspector.getByLabel(/^Working directory/).fill("src/app");
   await inspector.getByLabel(/^Timeout in seconds/).fill("900");
   assert.equal(await inspector.getByLabel("Required: work does not pass").isChecked(), true);
-  await inspector.getByRole("button", { name: "Add variable" }).click();
   await inspector.getByLabel("Name", { exact: true }).fill("GIT_DIR");
   await inspector.getByLabel("Value", { exact: true }).fill("/cache/go-build");
   await inspector.getByText("Environment variable GIT_DIR cannot be set from a profile.").first().waitFor();
@@ -664,7 +685,7 @@ try {
   assert.match(await typeRow("spec.answer").innerText(), /92%[\s\S]*9 \/ 2 \/ 1/);
   const approveAuto = modes("Approve specifications").getByRole("radio", { name: "Automatic" });
   assert.equal(await approveAuto.isDisabled(), true);
-  await page.getByText("Approvals are never automatic; they can only be recommended.").first().waitFor();
+  await page.getByText("The steward never approves by itself. Jarl can, in projects where you granted it.").first().waitFor();
   // An unknown type and mode are shown as sent, and the unknown type cannot go automatic.
   await typeRow("brand.new").getByText("turbo", { exact: true }).waitFor();
   assert.equal(await modes("brand.new").getByRole("radio", { name: "Automatic" }).isDisabled(), true);
@@ -777,6 +798,205 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 1050 });
 
+  console.log("Jarl: an older Sindri, then jobs, answers, stop and approval power");
+  await nav("Jarl");
+  await page.getByText("Update Viking Factory to use Jarl").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Start job" }).count(), 0);
+  // The tab strip folds into a menu, or shows every tab whole, when a count appears later.
+  const strip = () => page.evaluate(() => {
+    const nav = document.querySelector('nav[aria-label="Project pages"]');
+    const list = nav.querySelector("ul");
+    // Room left after the last tab; negative when the last one is cut off.
+    const spare = Math.floor(list.getBoundingClientRect().right - list.lastElementChild.getBoundingClientRect().right) - (list.scrollWidth - list.clientWidth);
+    return { folded: nav.style.visibility === "hidden", spare };
+  });
+  const { spare } = await strip();
+  assert.ok(spare >= 0, "the tabs fit at 1440 before Jarl has anything to count");
+  // Narrow the window until the tabs fit with a few pixels to spare: less than a count needs.
+  let width = 1440;
+  for (let left = spare; left > 8 || left < 0; ) {
+    width -= left - 4;
+    await page.setViewportSize({ width, height: 1050 });
+    await wait(100);
+    left = (await strip()).spare;
+  }
+  const jarl = installJarl(source);
+  const reviews = async () => {
+    const link = page.getByRole("navigation", { name: "Project pages" }).getByRole("link", { name: /^Quality & approvals/ });
+    return Number(/\d+/.exec(await link.innerText())?.[0] ?? 0);
+  };
+  // The page follows the snapshot; nothing is pressed. J-11's plan counts under Quality only.
+  const jobLink = (name) => page.getByRole("list", { name: "Jobs", exact: true }).getByRole("link", { name });
+  await jobLink(/Limit how often/).waitFor();
+  assert.equal(await page.getByText("Jarl's jobs could not be read").count(), 0, "both job reads pass Heimdall's checks");
+  await page.locator('nav[aria-label="Project pages"] a[href^="/jarl"]').filter({ hasText: /\d/ }).waitFor({ state: "attached" });
+  await page.waitForTimeout(300);
+  const after = await strip();
+  assert.ok(after.folded || after.spare >= 0, `a count cut the last tab off (${after.spare} px)`);
+  // Folded, the shell measures with the menu's width taken: only a new page load unfolds it.
+  await page.setViewportSize({ width: 1440, height: 1050 });
+  await page.reload();
+  assert.match(await page.getByRole("list", { name: "Jobs", exact: true }).getByRole("link").first().innerText(), /J-12/);
+  await page.getByRole("navigation", { name: "Project pages" }).getByRole("link", { name: "Jarl 1", exact: true }).waitFor();
+  assert.ok((await reviews()) >= 1);
+
+  // With no job open, every open need is at hand.
+  await page.getByRole("paragraph").filter({ hasText: "recommends holding this plan" }).waitFor();
+  await jobLink(/Limit how often/).click();
+  await page.waitForURL(/job=J-12/);
+  const jobView = page.getByRole("group", { name: "Job J-12" });
+  await jobView.getByRole("log").getByText(/Customers hammer the invoice export/).waitFor();
+  await jobView.getByText("The sign-in endpoint already answers 429", { exact: false }).waitFor();
+  await jobView.getByText("Jarl, under your grant · confidence 86%").waitFor();
+  const sendAnswer = jobView.getByRole("button", { name: "Send answer" });
+  assert.equal(await unavailable(sendAnswer), true);
+  assert.match(await reasonOf(sendAnswer), /Write something first/);
+  await jobView.getByRole("button", { name: "Use recommendation" }).click();
+  assert.match(await jobView.getByLabel("Your answer").inputValue(), /^Per hour\. Accounts export in bursts/);
+  // The answer is sent bare, with the need it settles; a slow reply points to the conversation.
+  jarl.late = true;
+  await jobView.getByLabel("Your answer").fill("Per hour");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await jobView.getByRole("status").getByRole("link", { name: "J-12's conversation" }).waitFor();
+  assert.deepEqual(lastPost("/v1/jarl/messages"), { message: "Per hour", source: "heimdall", jobId: "J-12", needId: "need_window" });
+  jarl.late = false;
+  // A Sindri older than need IDs refuses one; with a single question open the bare answer is sent.
+  jarl.noNeedId = true;
+  await jobView.getByLabel("Your answer").fill("Per hour");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await jobView.getByText(/I'm revising the spec with that/).first().waitFor();
+  assert.deepEqual(lastPost("/v1/jarl/messages"), { message: "Per hour", source: "heimdall", jobId: "J-12" });
+  jarl.noNeedId = false;
+  assert.equal(source.requests.findLast((r) => r.path === "/v1/jarl/messages").headers["x-sindri-approval"], undefined);
+  await jobView.getByText("Needs you (1)").waitFor({ state: "detached" });
+  await page.getByRole("navigation", { name: "Project pages" }).getByRole("link", { name: "Jarl", exact: true }).waitFor();
+
+  // A refused message stays in the box and says why.
+  source.intercept = (req, res) => {
+    if (req.url !== "/v1/jarl/messages") return false;
+    res.writeHead(409);
+    res.end('{"error":{"code":"invalid_state","message":"this job has finished"}}');
+    return true;
+  };
+  await jobView.getByLabel("Message Jarl about J-12").fill("One more thing");
+  await jobView.getByRole("button", { name: "Send", exact: true }).click();
+  await jobView.getByRole("alert").filter({ hasText: "this job has finished" }).waitFor();
+  assert.equal(await jobView.getByLabel("Message Jarl about J-12").inputValue(), "One more thing");
+  source.intercept = null;
+
+  // An approval opens in the inspector on this page; approving leaves the next step to Jarl.
+  await jobLink(/Delete draft invoices/).click();
+  const held = page.getByRole("group", { name: "Job J-11" });
+  await held.getByRole("link", { name: "Open the plan" }).click();
+  await inspector.getByText("Part of Jarl's job J-11").waitFor();
+  assert.equal(await inspector.getByRole("button", { name: "Approve and start" }).count(), 0);
+  await inspector.getByRole("button", { name: "Approve for Jarl" }).click();
+  await send("Backups are checked");
+  await confirmed();
+  assert.equal(source.requests.findLast((r) => r.path === "/v1/plans/pln_j11/approve").headers["x-sindri-approval"], "sindri-human-secret");
+  assert.equal(source.workflow.plans.find((p) => p.id === "pln_j11").status, "approved");
+  if (await inspector.isVisible()) await closeInspector();
+
+  await page.getByRole("button", { name: "Stop job" }).click();
+  await page.getByRole("dialog", { name: "Stop Jarl's job and cancel its run" }).waitFor();
+  await send("Not now");
+  await confirmed();
+  assert.equal(jarl.jobs.find((j) => j.id === "J-11").status, "stopped");
+  await held.getByRole("list", { name: "Job flow" }).getByText("Stopped").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Stop job" }).count(), 0);
+
+  // Jarl may ask back instead of starting; a late answer is picked up without a reload.
+  const composer = page.getByLabel("What should Jarl do?");
+  const startJob = page.getByRole("button", { name: "Start job" });
+  await composer.fill("What needs me?");
+  // All projects are shown, so the job needs one.
+  assert.match(await reasonOf(startJob), /Choose a project first/);
+  await page.getByRole("combobox", { name: "Project for the new job" }).click();
+  await page.getByRole("option", { name: "Invoice library" }).click();
+  await startJob.click();
+  await page.getByText("Two jobs need you: J-12 and J-11.").waitFor();
+  jarl.late = true;
+  await composer.fill("Tidy it up");
+  await startJob.click();
+  await page.getByText(/still working on it/).waitFor();
+  jarl.messages.push({ seq: ++jarl.seq, jobId: null, role: "jarl", text: "Which part should I tidy up?", source: null, createdAt: new Date().toISOString() });
+  await page.getByText("Which part should I tidy up?").waitFor();
+  jarl.late = false;
+  await composer.fill("Tidy up the totals module");
+  await startJob.click();
+  await page.getByRole("group", { name: "Job J-13" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("job"), "J-13");
+  assert.deepEqual(lastPost("/v1/jarl/messages"), { message: "Tidy up the totals module", source: "heimdall", projectId: "prj_demo" });
+
+  await page.getByRole("button", { name: "Revoke for Invoice library" }).click();
+  await send("Reviewing by hand this week");
+  await confirmed();
+  const revoked = source.requests.findLast((r) => r.method === "DELETE");
+  assert.equal(revoked.path, "/v1/jarl/grants/prj_demo");
+  assert.equal(revoked.headers["x-sindri-approval"], undefined);
+  await page.getByText(/waits for you at each approval\./).first().waitFor();
+  await page.getByRole("button", { name: "Turn on for Invoice library" }).click();
+  await page.getByRole("dialog", { name: "Let Jarl approve specs and plans in this project" }).waitFor();
+  await send("Routine work");
+  await confirmed();
+  assert.equal(source.requests.findLast((r) => r.method === "PUT" && r.path === "/v1/jarl/grants/prj_demo").headers["x-sindri-approval"], "sindri-human-secret");
+  await page.getByRole("button", { name: "Revoke for Invoice library" }).waitFor();
+
+  // A need Jarl raises alone reaches Notifications, and opens its job.
+  jarl.jobs.find((j) => j.id === "J-13").needs = [{ id: "need_try", kind: "problem", text: "Drafting failed three times. Try again?", recommendation: "Try again", answerIn: "chat", href: "/jarl?job=J-13" }];
+  await nav("Notifications");
+  await page.getByRole("button", { name: /Jarl needs you: Drafting failed three times/ }).click();
+  await page.getByRole("group", { name: "Job J-13" }).getByRole("button", { name: "Use recommendation" }).waitFor();
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox", { name: "Jump to" }).fill("Jarl");
+  await page.getByRole("option", { name: "Jarl", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "Jarl", exact: true }).waitFor();
+  assert.equal(await page.getByText("Start the approved plan").count(), 0, "Jarl starts an approved plan without a grant too");
+
+  // A job started just before the operator left does not pull them back.
+  let releaseStart;
+  const startHeld = new Promise((r) => (releaseStart = r));
+  source.intercept = async (req) => (req.url === "/v1/jarl/messages" && (await startHeld), false);
+  await page.getByRole("combobox", { name: "Project for the new job" }).click();
+  await page.getByRole("option", { name: "Invoice library" }).click();
+  await page.getByLabel("What should Jarl do?").fill("Add an export button");
+  await page.getByRole("button", { name: "Start job" }).click();
+  await page.getByRole("button", { name: "Jarl is reading…" }).waitFor();
+  await nav("Pipeline");
+  releaseStart();
+  await until(() => jarl.jobs.some((j) => j.request === "Add an export button"), "the late job");
+  await page.waitForTimeout(800);
+  assert.equal(new URL(page.url()).pathname, "/pipeline");
+  source.intercept = null;
+
+  // An answer given in the Needs you list keeps Jarl's reply in view after its need is settled.
+  await page.goto(app.url + "/jarl?project=prj_demo");
+  const listed = page.getByRole("group", { name: "Needs you for J-13" });
+  await listed.getByLabel("Your answer").fill("Try again");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await listed.getByText(/I'm revising the spec with that/).waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(await listed.getByText(/I'm revising the spec with that/).count(), 1, "the reply stays");
+
+  // Text for a new job belongs to the project it was written for.
+  await page.getByLabel("What should Jarl do?").fill("Delete every draft invoice");
+  const projectPicker = page.getByRole("banner").getByRole("button", { name: /^Project:/ });
+  await projectPicker.click();
+  await page.getByRole("option", { name: /Ledger app/ }).click();
+  await page.waitForURL(/project=sp_ledger/);
+  assert.equal(await page.getByLabel("What should Jarl do?").inputValue(), "");
+
+  // A link to a job opens it under its own project.
+  await page.goto(app.url + "/jarl?project=sp_ledger&job=J-11");
+  await page.waitForURL(/project=prj_demo/);
+  await page.getByRole("group", { name: "Job J-11" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("job"), "J-11");
+  assert.match(await projectPicker.innerText(), /Invoice library/);
+  await nav("Jarl");
+  source.jarl = null;
+  await page.getByText("Update Viking Factory to use Jarl").waitFor();
+
   console.log("Feedback Graph");
   await openProfile("Invoice library");
   await inspector.getByRole("heading", { name: /^Feedback Graph/ }).waitFor();
@@ -787,6 +1007,7 @@ try {
   const clearLink = inspector.getByRole("button", { name: /^Clear override\b/ });
   assert.equal(await unavailable(clearLink), true);
   await inspector.getByText("There is no operator override to clear.").first().waitFor({ state: "attached" });
+  await keepsTyping(inspector.getByLabel("Feedback Graph project key"));
   await inspector.getByLabel("Feedback Graph project key").fill("demo-app");
   await inspector.getByRole("button", { name: "Review link override" }).click();
   await send("Different key in Feedback Graph");
@@ -994,6 +1215,7 @@ try {
   await page.waitForFunction(() => document.querySelector("#pr-skills-sk_sec")?.checked === true);
   const importPr = page.getByRole("button", { name: "Review pull request import" });
   assert.match(await reasonOf(importPr), /Paste a pull request URL first/);
+  await keepsTyping(page.getByLabel("Pull request URL"));
   await page.getByLabel("Pull request URL").fill("https://github.com/octo/widgets/issues/7");
   await page.getByText("This is not a GitHub pull request URL.").waitFor();
   assert.match(await reasonOf(importPr), /github\.com pull request URL/);
@@ -1039,10 +1261,17 @@ try {
   assert.match(await picker.innerText(), /Ledger app/);
   assert.equal(await stage("Specification").getByRole("button", { name: /Ledger export/ }).count(), 1);
 
+  console.log("Fields for IDs, paths and addresses keep what is typed");
+  for (const [screen, label] of [["Activity", "Search events"], ["Pipeline", "Search records"], ["Projects", "Search projects"], ["Fleet", "Supervisor ID"], ["Connections", "Service origin"]]) {
+    await nav(screen);
+    await keepsTyping(page.getByRole("main").getByLabel(label, { exact: true }).first());
+  }
+
   console.log("New repository becomes the current project");
   await nav("New work");
   await page.getByText("Add a project", { exact: true }).click();
   await page.getByLabel("Project name", { exact: true }).fill("New local tools");
+  await keepsTyping(page.getByLabel("Absolute repository path"));
   await page.getByLabel("Absolute repository path").fill("/example/new-local-tools");
   await page.getByRole("button", { name: "Review project creation" }).click();
   await send("Connect the new repository");
@@ -1082,7 +1311,7 @@ try {
   await page.getByLabel("Access token", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: latest versions, received intake, cancelled tasks, gated controls with reasons, inline questions, timeout resend, retained details, stale pairing, run start, exact patch downloads, execution profile, escalations of ended runs, run cancel, intake to cancelled run, blank intake draft, delivery change request, Autonomy (all) (modes, pause) and Autonomy decision log (accept with edit, note, reject, refused and allowed rollback, global note, filters), Feedback Graph link and status, work kinds (badges, Other for unknown kinds, documents and reviews on Quality, research accept/reject/follow-up and copy without private lessons, read-only PR review with leak check and Sindri link, live posted state, research and PR review forms with validation and project_required), stable project filter, session expiry and session loss.",
+    "PASS: latest versions, received intake, cancelled tasks, gated controls with reasons, inline questions, timeout resend, retained details, stale pairing, run start, exact patch downloads, execution profile, escalations of ended runs, run cancel, intake to cancelled run, blank intake draft, delivery change request, Autonomy (all) (modes, pause) and Autonomy decision log (accept with edit, note, reject, refused and allowed rollback, global note, filters), Jarl (older Sindri, live jobs, answers, refused message, linked approval, stop, late reply, new job, revoke and turn on, notification, palette), Feedback Graph link and status, work kinds (badges, Other for unknown kinds, documents and reviews on Quality, research accept/reject/follow-up and copy without private lessons, read-only PR review with leak check and Sindri link, live posted state, research and PR review forms with validation and project_required), stable project filter, session expiry and session loss.",
   );
 } finally {
   await browser.close();

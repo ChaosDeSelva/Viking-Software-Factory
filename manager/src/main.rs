@@ -1,6 +1,7 @@
 use serde_json::json;
 use std::{
     env, fs,
+    os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, ExitCode},
 };
@@ -41,8 +42,16 @@ fn execute() -> Result<serde_json::Value> {
     let command = args.first().map(String::as_str).unwrap_or("help");
     if command == "help" || command == "--help" {
         return Ok(
-            json!({"commands":["access","status","doctor","install <manifest.json> [skidbladnir hulder bifrost]","start","start skidbladnir","stop","logs [core|skidbladnir]","update check [--force]","update apply","channel <stable|preview>","rollback","recover","uninstall --confirm","open <heimdall|hulder|companion|data>","diagnostics <output.json>","config path <PATH>","config ports <mimir> <sindri> <heimdall> <skidbladnir>"],"note":"Local manifests are trusted executable software. Remote updates require an Ed25519 trusted key. All commands support --home."}),
+            json!({"commands":["access","mcp","status","doctor","install <manifest.json> [skidbladnir hulder bifrost]","start","start skidbladnir","stop","logs [core|skidbladnir]","update check [--force]","update apply","channel <stable|preview>","rollback","recover","uninstall --confirm","open <heimdall|hulder|companion|data>","diagnostics <output.json>","config path <PATH>","config ports <mimir> <sindri> <heimdall> <skidbladnir>"],"note":"Local manifests are trusted executable software. Remote updates require an Ed25519 trusted key. All commands support --home."}),
         );
+    }
+    if command == "mcp" {
+        if args.len() > 1 {
+            return Err("mcp takes no arguments".into());
+        }
+        // On success this process becomes the server, so stdout carries nothing but its protocol.
+        let error = viking_manager::mcp_command(&root)?.exec();
+        return Err(format!("Could not start the Jarl MCP server: {error}").into());
     }
     let manager = Manager::open(root)?;
     match command {

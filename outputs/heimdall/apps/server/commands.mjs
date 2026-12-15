@@ -10,6 +10,10 @@ const TIMEOUTS = {
   "execution.cancel": 120000,
   // Importing a pull request mirrors the repository and reads the diff with gh.
   "intake.import": 120000,
+  // Jarl answers within 45 s, or says that the reply will follow.
+  "jarl.message": 90000,
+  // Stopping a job cancels its run first.
+  "jarl.stop": 120000,
 };
 /** A chained control waits for its slowest step too. */
 export const commandTimeout = (action, body = {}) =>
@@ -153,16 +157,78 @@ function stewardRoute(c, id) {
   }
   return null;
 }
+/** Jarl's job IDs, `J-<number>`. */
+export const JOB_ID = /^J-\d{1,15}$/;
+const jobRef = (value) => {
+  if (typeof value !== "string" || !JOB_ID.test(value))
+    throw Error("Invalid job ID");
+  return value;
+};
+/**
+ * Jarl controls; null for any other action. Only a grant hands over approval power, so only it
+ * carries the secret. The others need no pairing: stopping and revoking must always be possible.
+ */
+function jarlRoute(c, id) {
+  const b = c.body ?? {};
+  switch (c.action) {
+    case "jarl.message": {
+      const message = text(b.message, "A message").trim();
+      if (message.length > 8000)
+        throw Error("The message is too long (8,000 characters at most)");
+      // An answer names the need it settles, so Sindri never guesses which question it is for.
+      if (b.needId != null) {
+        if (
+          typeof b.needId !== "string" ||
+          !/^[^\u0000-\u001f]{1,1000}$/.test(b.needId)
+        )
+          throw Error("Invalid need ID");
+        if (b.jobId == null) throw Error("An answer to a need needs its job");
+      }
+      return {
+        path: "/v1/jarl/messages",
+        body: {
+          message,
+          source: "heimdall",
+          ...(b.projectId == null ? {} : { projectId: projectRef(b.projectId) }),
+          ...(b.jobId == null ? {} : { jobId: jobRef(b.jobId) }),
+          ...(b.needId == null ? {} : { needId: b.needId }),
+        },
+        pairing: false,
+      };
+    }
+    case "jarl.stop":
+      return {
+        path: `/v1/jarl/jobs/${jobRef(id)}/stop`,
+        body: {},
+        pairing: false,
+      };
+    case "jarl.grant":
+      return {
+        method: "PUT",
+        path: `/v1/jarl/grants/${id}`,
+        body: {},
+        approval: true,
+      };
+    case "jarl.revoke":
+      return {
+        method: "DELETE",
+        path: `/v1/jarl/grants/${id}`,
+        body: {},
+        pairing: false,
+      };
+  }
+  return null;
+}
 export function commandRoute(c) {
   const id = String(c.id ?? "");
   if (!/^[\w-]{1,200}$/.test(id)) throw Error("Invalid resource ID");
-  const steward = stewardRoute(c, id);
-  if (steward) {
+  const own = stewardRoute(c, id) ?? jarlRoute(c, id);
+  if (own) {
     const route = {
       source: "sindri",
       method: "POST",
       approval: false,
-      ...steward,
+      ...own,
     };
     if (JSON.stringify(route.body).length > 500000)
       throw Error("Command body too large");
@@ -390,7 +456,7 @@ export function commandRoute(c) {
   } else throw Error("Unsupported operator action");
   if (JSON.stringify(body).length > 500000)
     throw Error("Command body too large");
-  // Every non-steward Sindri control carries the approval secret.
+  // Every Sindri control from here on (not the steward's or Jarl's) carries the approval secret.
   return {
     source,
     path,

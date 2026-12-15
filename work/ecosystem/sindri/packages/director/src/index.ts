@@ -62,11 +62,14 @@ export {
 } from "./logger.js";
 export {
   createDataNonce,
+  decodeEntities,
   detectInjection,
   normalizeUntrusted,
+  splitMarkRuns,
   INJECTION_PATTERNS,
   REDACTION_MARKER,
   redactInjections,
+  textsIn,
   wrapUntrusted,
   type InjectionFinding,
   type InjectionPattern,

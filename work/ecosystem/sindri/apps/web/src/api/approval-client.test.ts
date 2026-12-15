@@ -92,6 +92,18 @@ describe("approval session in the web client (audit M9)", () => {
     expect(write).toEqual({ url: "/v1/projects/p%201/profile", approval: SECRET, body: profile });
   });
 
+  it("sends the secret to retract or supersede knowledge only once unlocked", async () => {
+    const { api, sent } = client();
+    const entry = { claim: "c", sourceRefs: [], confidence: 1 };
+    await api.retractKnowledge("k1", "wrong");
+    await api.supersedeKnowledge("k1", entry);
+    await api.unlockApprovals("ABCDE-FGH23");
+    await api.retractKnowledge("k1", "wrong");
+    await api.supersedeKnowledge("k1", entry);
+    await api.knowledgeHistory("k1");
+    expect(sent().map((c) => c.approval)).toEqual([null, null, null, SECRET, SECRET, null]);
+  });
+
   it("forgets the secret when the server no longer accepts it", async () => {
     const fetch = vi.fn(async (input: RequestInfo | URL) =>
       String(input).endsWith("/v1/approval-session")

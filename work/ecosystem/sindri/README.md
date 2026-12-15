@@ -114,7 +114,7 @@ Drafting a spec needs a provider: set one in Settings, then use the Director scr
    PR request (human approval)
 ```
 
-Intake text is never trusted. The director reads it inside random per request delimiters together with cited project context, and its output is validated and advisory. A spec asks only blocking questions and is approved by a person. The planner expands an approved spec into a DAG and selects harnesses by id and exact version through the `HarnessService` interface.
+Intake text is never trusted. The director reads it inside random per request delimiters together with cited project context, and its output is validated and advisory. A spec asks only blocking questions and is approved by a person, or by Jarl in a project where a person has granted it that ([docs/jarl.md](docs/jarl.md)). The planner expands an approved spec into a DAG and selects harnesses by id and exact version through the `HarnessService` interface.
 
 Open the project's **Autonomy** screen for design choices proposed during planning, the reasons for them, and who accepted or replaced them. Future plans can use accepted choices. The first writable task to enter verification sets the cutoff for entries in the delivered patch. Review them under **Decision log** in the project's `SPEC.md`. [Project decision API](docs/api.md#project-design-decisions)
 

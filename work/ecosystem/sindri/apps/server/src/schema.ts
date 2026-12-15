@@ -65,4 +65,17 @@ export const SERVER_MIGRATIONS: readonly string[] = [
   -- When each pull request's refs were last fetched into a review mirror (for pruning).
   ALTER TABLE review_mirrors ADD COLUMN pr_refs_json TEXT NOT NULL DEFAULT '{}';
   `,
+  `
+  -- Spec and plan versions written through the public revise routes (revision-origin.ts).
+  CREATE TABLE outside_revisions (
+    kind TEXT NOT NULL CHECK (kind IN ('spec', 'plan')),
+    version_id TEXT NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    lineage_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, version_id)
+  );
+  CREATE INDEX outside_revisions_lineage ON outside_revisions(kind, lineage_id);
+  CREATE INDEX outside_revisions_project ON outside_revisions(project_id);
+  `,
 ];

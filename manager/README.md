@@ -43,6 +43,17 @@ Local manifests are a deliberate trust boundary: installing one executes its pac
 
 Choose **Page Guide** in the Factory window or press **Control-Command-G**. The guide follows the selected screen, explains what its status means, and links to the matching section of the operator docs. You can search it with the services stopped. Try “How do I start my first project?”, “Why is my run waiting?” or “Which commit did QA test?” Use Down to focus a result, Return to open it, and Escape to return to the previous page control. Use **Open related guide** for the walkthrough. **Back to previous answer** restores your place. In a browser dashboard, open **Ask** for the current screen’s introduction and documentation link.
 
+## Connect Claude Code or Codex to Jarl
+
+`viking mcp` serves [Jarl](../work/ecosystem/sindri/docs/jarl.md) to an MCP client over stdin and stdout. It runs the Node and MCP server of the active release, so the client's entry survives updates and rollbacks to a release that includes it. Start the factory first.
+
+```sh
+claude mcp add --scope user jarl -- "/Applications/Viking Factory.app/Contents/Resources/viking" mcp
+codex mcp add jarl -- "/Applications/Viking Factory.app/Contents/Resources/viking" mcp
+```
+
+Nothing installs `viking` on your `PATH`. These lines use the copy inside the app at `/Applications`; if the app is elsewhere, use its `Contents/Resources/viking`. From a source build, use `target/release/viking`. For unattended `codex exec` runs, approve Jarl's tools with `-c 'mcp_servers.jarl.tools.tell_jarl.approval_mode="approve"'` and the same for `jarl_updates`.
+
 ## Private state and service ownership
 
 Default root: `~/Library/Application Support/Viking Factory`. Override it with `VIKING_HOME` or `--home /absolute/path` for isolated testing. The manager creates private state directories and uses an exclusive operation lock.

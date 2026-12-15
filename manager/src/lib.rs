@@ -188,17 +188,74 @@ pub struct Manager {
     pub root: PathBuf,
     _lock: File,
 }
+fn check_root(root: &Path) -> Result<()> {
+    if root.exists() && fs::symlink_metadata(root)?.file_type().is_symlink() {
+        return Err("Managed root cannot be a symlink".into());
+    }
+    if !root.is_absolute()
+        || root.parent().is_none()
+        || std::env::var_os("HOME").map(PathBuf::from).as_deref() == Some(root)
+    {
+        return Err("Choose a dedicated absolute directory for managed state".into());
+    }
+    Ok(())
+}
+fn current_receipt(root: &Path) -> Result<Option<Receipt>> {
+    let p = root.join("current.json");
+    if p.exists() {
+        Ok(Some(read_json(&p)?))
+    } else {
+        Ok(None)
+    }
+}
+fn active_release(root: &Path) -> Result<PathBuf> {
+    let r = current_receipt(root)?.ok_or("Nothing installed. Run install first.")?;
+    if !safe_name(&r.version) {
+        return Err("Invalid installation receipt".into());
+    }
+    Ok(root.join("releases").join(r.version))
+}
+/// The active release's Jarl MCP server, ready to replace this process.
+///
+/// This takes no `Manager`: an MCP client keeps the server running for as long as it is open, and
+/// several clients run one each, so it must neither hold the manager lock nor wait for it.
+pub fn mcp_command(root: &Path) -> Result<Command> {
+    check_root(root)?;
+    if !root.exists() {
+        return Err("Nothing installed. Run install first.".into());
+    }
+    let root = fs::canonicalize(root)?;
+    let release = active_release(&root)?;
+    let core = release.join("core");
+    let server = core.join("outputs/local-factory/jarl-mcp.mjs");
+    if !server.is_file() {
+        return Err(format!(
+            "Viking Factory {} does not include the Jarl MCP server. Update Viking Factory, then try again.",
+            release.file_name().unwrap_or_default().to_string_lossy()
+        )
+        .into());
+    }
+    let mut command = Command::new(core.join("node"));
+    command.arg(server).env("VIKING_HOME", root);
+    // The server reads this installation's ports and token on every call, so it follows a later
+    // port change. An address left in the client's environment would point it somewhere else.
+    // NODE_OPTIONS can preload code that prints to stdout, which belongs to the protocol.
+    for name in [
+        "NODE_OPTIONS",
+        "SINDRI_URL",
+        "SINDRI_PORT",
+        "SINDRI_TOKEN",
+        "SINDRI_TOKEN_FILE",
+        "HEIMDALL_URL",
+        "HEIMDALL_PORT",
+    ] {
+        command.env_remove(name);
+    }
+    Ok(command)
+}
 impl Manager {
     pub fn open(root: PathBuf) -> Result<Self> {
-        if root.exists() && fs::symlink_metadata(&root)?.file_type().is_symlink() {
-            return Err("Managed root cannot be a symlink".into());
-        }
-        if !root.is_absolute()
-            || root.parent().is_none()
-            || std::env::var_os("HOME").map(PathBuf::from).as_ref() == Some(&root)
-        {
-            return Err("Choose a dedicated absolute directory for managed state".into());
-        }
+        check_root(&root)?;
         if root.is_dir()
             && !root.join("manager.lock").exists()
             && fs::read_dir(&root)?.next().is_some()
@@ -239,21 +296,10 @@ impl Manager {
         read_json(&self.root.join("config.json"))
     }
     pub fn current(&self) -> Result<Option<Receipt>> {
-        let p = self.root.join("current.json");
-        if p.exists() {
-            Ok(Some(read_json(&p)?))
-        } else {
-            Ok(None)
-        }
+        current_receipt(&self.root)
     }
     pub fn release(&self) -> Result<PathBuf> {
-        let r = self
-            .current()?
-            .ok_or("Nothing installed. Run install first.")?;
-        if !safe_name(&r.version) {
-            return Err("Invalid installation receipt".into());
-        }
-        Ok(self.root.join("releases").join(r.version))
+        active_release(&self.root)
     }
     pub fn label(&self, service: &str) -> String {
         let hash = format!(

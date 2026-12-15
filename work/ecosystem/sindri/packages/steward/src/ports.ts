@@ -55,6 +55,12 @@ export interface SpecApprovalSubject {
   highRiskAssumptions: string[];
   untrustedFlagged: boolean;
   unverifiedClaims: number;
+  /** The whole specification body; null when it could not be read (recommended as hold). */
+  content: unknown;
+  /** Set by the steward when `content` is too long to show a model; `content` is then null. */
+  contentChars?: number;
+  /** Set by the steward when its text may hold a secret; `content` is then null. */
+  possibleSecret?: boolean;
 }
 
 /** The latest version of a plan lineage, proposed (draft) or in review. */
@@ -72,6 +78,23 @@ export interface PlanApprovalSubject {
   /** Built from text with flagged instructions: only a person can approve it. Optional so older
    * worlds that do not report it keep working. */
   untrustedFlagged?: boolean;
+  /**
+   * The whole plan: tasks with their inputs, outputs, dependencies and checks, the operator
+   * guidance and context its briefs carry, the worker policy, and the criteria it must meet.
+   * Null when it could not be read (recommended as hold).
+   */
+  content: unknown;
+  /** Set by the steward when `content` is too long to show a model; `content` is then null. */
+  contentChars?: number;
+  /** Set by the steward when its text may hold a secret; `content` is then null. */
+  possibleSecret?: boolean;
+  /**
+   * Why only a person may approve it: text it was built from reads like instructions to an agent.
+   * People approve it as usual; where Jarl may approve, the Steward recommends hold.
+   */
+  needsPerson?: string[];
+  /** Parts of the plan text cannot carry, such as images: only a person can look at them. */
+  unseen?: string[];
 }
 
 export type Subject =

@@ -266,6 +266,12 @@ export const PlanSchema = z.object({
   /** Set when untrusted planner input (lessons) held an injection; sticky across revisions. */
   untrustedInstructionDetected: z.boolean().optional(),
   injectionFindings: z.array(z.object({ source: z.string(), patternId: z.string() })).optional(),
+  /**
+   * Why only a person may approve the plan: text it was built from, or its spec's lineage, reads
+   * like instructions to an agent. Set for the whole lineage. Automation stops on it; people approve
+   * as usual, with no acknowledgement.
+   */
+  needsPerson: z.object({ reasons: z.array(z.string()) }).optional(),
   /** Absent on plans from before work kinds: those are code changes. */
   work: PlanWorkSchema.optional(),
   /** The operator guidance every brief of this plan carries. */

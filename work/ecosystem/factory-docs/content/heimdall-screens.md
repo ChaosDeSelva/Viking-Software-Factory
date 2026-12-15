@@ -2,7 +2,7 @@
 
 Heimdall watches Sindri and Mimir together. It is read-only until you unlock operator controls; then every action asks for a reason and is recorded in the audit history. Clicking any record (a task, a run, a crew, an agent) opens its inspector with details, raw source data and the actions that apply to it. Intakes, runs and deliveries carry a kind badge: Change, Research or PR review. A research delivery's inspector shows the document with its sources, checks and guidance, and **Accept document**, **Reject document** and _Ask a follow-up question_. A PR review's inspector shows the review read-only, with **Edit and post in Sindri**: editing and posting happen there.
 
-The top bar groups the project tabs in two: **Watch** (Overview, Pipeline, Crews & agents, Execution graph, Activity) and **Decide** (In progress, Quality & approvals, with a count, and Autonomy). **New work** is the primary button at the right end of the top bar. The bottom bar holds the global pages (Notifications, Documents, Projects, Connections, Fleet, Autonomy (all)), then Docs, Ask, the theme menu and Sign out. The session item at its left (_Read-only_ or _Operator unlocked_) opens the operator unlock and Sindri pairing forms. `⌘K` / `Ctrl+K` jumps to a page, project or task.
+The top bar groups the project tabs in two: **Watch** (Overview, Pipeline, Crews & agents, Execution graph, Activity) and **Decide** (In progress, Quality & approvals, with a count, Autonomy, and Jarl). **New work** is the primary button at the right end of the top bar. The bottom bar holds the global pages (Notifications, Documents, Projects, Connections, Fleet, Autonomy (all)), then Docs, Ask, the theme menu and Sign out. The session item at its left (_Read-only_ or _Operator unlocked_) opens the operator unlock and Sindri pairing forms. `⌘K` / `Ctrl+K` jumps to a page, project or task.
 
 ## {{label:heimdall.sign-in}}
 
@@ -53,11 +53,20 @@ Where you act on runs.
 
 ## {{label:heimdall.autonomy}}
 
-The steward's decisions for the selected project: recommendation, confidence, reasoning and outcome. Accept, change, reject or roll back, and add notes. Accepting a spec or plan approval needs Sindri paired.
+The steward's decisions for the selected project: recommendation, confidence, reasoning and outcome. Accept, change, reject or roll back, and add notes. Accepting a spec or plan approval needs Sindri paired. Recommendations Jarl accepted for its own jobs are listed here too.
+
+## Jarl
+
+Jobs you handed to [Jarl](/docs/operator-guide#hand-work-to-jarl), from Claude Code, Codex or here.
+
+- _Jobs_ shows each job's status: _Working_, _Needs you_, _Delivered_ (green only when every task's latest gate passed, neutral when not every gate was checked), _Delivered, gates failed_, _Stopped_ or _Failed_. Open one for what it needs, its spec, plan, run and delivery, the conversation, and _What Jarl did and why_.
+- _New job_: say what you want and press **Start job**. Answer a question under _Needs you_ with **Send answer**; each box answers exactly the question above it, or write under _Conversation_. Approvals, agent permissions and budgets have a link to the screen where you decide them.
+- **Stop job** ends the job and cancels its run.
+- _Jarl's approval power_ shows, per project, whether Jarl may approve specs and plans, when that expires and how much of the limits is used. **Turn on** needs Sindri paired. **Revoke** does not. Like every action here, both need operator controls unlocked.
 
 ## {{label:heimdall.notifications}}
 
-Your decision queue, global with a project filter: failures, blocked tasks, approvals, specs and plans ready for review, failed verifications and finished deliveries. Each notification shows once; read state survives restarts. Desktop alerts are optional and need browser permission.
+Your decision queue, global with a project filter: failures, blocked tasks, approvals, specs and plans ready for review, failed verifications, finished deliveries and Jarl's open questions. Each notification shows once; read state survives restarts. Desktop alerts are optional and need browser permission.
 
 ## {{label:heimdall.projects}}
 

@@ -39,6 +39,7 @@ fn help_and_argument_errors_exit_with_failure() {
         .collect();
     for command in [
         "access",
+        "mcp",
         "status",
         "doctor",
         "install",
@@ -1110,4 +1111,137 @@ fn a_release_whose_activation_failed_can_be_installed_again() {
         home.join("releases/0.2.0").exists(),
         "the rollback target stays"
     );
+}
+
+/// A `node` that reports how it was run, then copies stdin to stdout. It still passes preflight.
+const MCP_NODE: &[u8] = b"#!/bin/sh
+[ \"$1\" = -p ] && { printf '26\\n'; exit; }
+[ \"$1\" = --input-type=module ] && exit
+printf 'pid=%s\\ncount=%s\\nscript=%s\\ncwd=%s\\nhome=%s\\noverrides=%s\\n' \"$$\" \"$#\" \"$1\" \"$PWD\" \"$VIKING_HOME\" \"$SINDRI_URL$SINDRI_PORT$SINDRI_TOKEN$SINDRI_TOKEN_FILE$HEIMDALL_URL$HEIMDALL_PORT$NODE_OPTIONS\"
+echo 'from node' >&2
+cat
+exit 7
+";
+const MCP_SCRIPT: &str = "core/outputs/local-factory/jarl-mcp.mjs";
+
+/// Installs a release whose core has the node above, with the MCP server when `server` is set.
+fn install_mcp(
+    stub: &Stub,
+    home: &std::path::Path,
+    base: &std::path::Path,
+    version: &str,
+    server: bool,
+) {
+    let manifest = bundle_with(base, version, &[]);
+    let archive = base.join(format!("core-{version}.zip"));
+    let mut files = core_files(MCP_NODE);
+    if server {
+        files.push((&MCP_SCRIPT["core/".len()..], b"// test", 0o644));
+    }
+    let mut m: Value = read_json(&manifest).unwrap();
+    m["packages"][0]["sha256"] = json!(zip_files(&archive, &files));
+    write_json(&manifest, &m).unwrap();
+    ok(stub, home, &["install", manifest.to_str().unwrap()]);
+}
+
+#[test]
+fn mcp_becomes_the_active_releases_server_with_stdio_untouched_and_no_lock() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let stub = Stub::new();
+    let t = tempfile::tempdir().unwrap();
+    let (home, _) = managed(&stub, t.path());
+    install_mcp(&stub, &home, t.path(), "0.2.0", false);
+    install_mcp(&stub, &home, t.path(), "0.3.0", true);
+    let project = fs::canonicalize(t.path()).unwrap().join("a project");
+    fs::create_dir(&project).unwrap();
+    // Another manager command, such as a long install, does not stop it from starting.
+    let lock = fs::File::open(home.join("manager.lock")).unwrap();
+    fs2::FileExt::lock_exclusive(&lock).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_viking"))
+        .args(["mcp", "--home", home.to_str().unwrap()])
+        .current_dir(&project)
+        .env_clear()
+        .env("PATH", stub.path_var())
+        .env("STUB_STATE", stub.state())
+        .env("VIKING_HOME", "/nonexistent")
+        .env("SINDRI_URL", "http://127.0.0.1:1")
+        .env("SINDRI_PORT", "1")
+        .env("SINDRI_TOKEN", "other")
+        .env("SINDRI_TOKEN_FILE", "/other")
+        .env("HEIMDALL_URL", "http://127.0.0.1:1")
+        .env("HEIMDALL_PORT", "1")
+        .env("NODE_OPTIONS", "--require /printing-preload.cjs")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut seen = String::new();
+    for _ in 0..6 {
+        stdout.read_line(&mut seen).unwrap();
+    }
+    let release = home.join("releases/0.3.0");
+    assert_eq!(
+        seen,
+        format!(
+            "pid={}\ncount=1\nscript={}\ncwd={}\nhome={}\noverrides=\n",
+            child.id(),
+            release.join(MCP_SCRIPT).display(),
+            project.display(),
+            home.display()
+        )
+    );
+    // While it runs, the lock is free for other commands.
+    drop(lock);
+    assert_eq!(
+        ok(&stub, &home, &["status"])["installation"]["version"],
+        "0.3.0"
+    );
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"{\"id\":1}\n\xff\x00end").unwrap();
+    drop(stdin);
+    let mut rest = vec![];
+    stdout.read_to_end(&mut rest).unwrap();
+    assert_eq!(rest, b"{\"id\":1}\n\xff\x00end", "only node writes stdout");
+    let mut errors = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut errors)
+        .unwrap();
+    assert_eq!(errors, "from node\n");
+    assert_eq!(child.wait().unwrap().code(), Some(7), "node's exit code");
+}
+
+#[test]
+fn mcp_explains_what_is_missing_and_creates_nothing() {
+    let stub = Stub::new();
+    let t = tempfile::tempdir().unwrap();
+    let fresh = t.path().join("fresh");
+    let quiet_err = |home: &std::path::Path, args: &[&str]| {
+        let o = stub.viking(home, args);
+        assert!(o.stdout.is_empty(), "stdout belongs to the protocol");
+        error_of(&o)
+    };
+    assert!(quiet_err(&fresh, &["mcp"]).contains("Nothing installed"));
+    assert!(!fresh.exists());
+    assert!(quiet_err(std::path::Path::new("relative"), &["mcp"]).contains("dedicated absolute"));
+    let (home, _) = managed(&stub, t.path());
+    assert!(quiet_err(&home, &["mcp"]).contains("Nothing installed"));
+    install_mcp(&stub, &home, t.path(), "0.2.0", false);
+    let old = quiet_err(&home, &["mcp"]);
+    assert!(
+        old.contains("0.2.0 does not include the Jarl MCP server"),
+        "{old}"
+    );
+    assert!(quiet_err(&home, &["mcp", "extra"]).contains("mcp takes no arguments"));
+    let link = t.path().join("link");
+    std::os::unix::fs::symlink(&home, &link).unwrap();
+    assert!(quiet_err(&link, &["mcp"]).contains("symlink"));
+    let mut receipt: Value = read_json(&home.join("current.json")).unwrap();
+    receipt["version"] = json!("../outside");
+    write_json(&home.join("current.json"), &receipt).unwrap();
+    assert!(quiet_err(&home, &["mcp"]).contains("Invalid installation receipt"));
 }

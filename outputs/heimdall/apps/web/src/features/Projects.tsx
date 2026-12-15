@@ -8,7 +8,6 @@ import {
   ConfirmDialog,
   DataTable,
   EmptyState,
-  Input,
   Page,
   PageHeader,
   SegmentedControl,
@@ -16,6 +15,7 @@ import {
   type Column,
 } from "@factory/ui";
 import { useHeimdall } from "../app/context";
+import { CodeInput } from "../components/CodeInput";
 import { LearnMore, Status } from "../components/app";
 import type { R } from "../lib/api";
 import { hrefFor, navigate } from "../lib/router";
@@ -200,7 +200,7 @@ export function ProjectsPage() {
                 { value: "archived", label: "Archived" },
               ]}
             />
-            <Input
+            <CodeInput
               aria-label="Search projects"
               prefix="search"
               placeholder="Search by name or repository path"

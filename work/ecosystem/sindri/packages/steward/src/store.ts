@@ -211,6 +211,15 @@ export class StewardStore {
     return r && this.#toDecision(r, opts.history === true);
   }
 
+  /** Whether a decision was ever made for the subject; a key is used once. */
+  has(type: DecisionType, dedupeKey: string): boolean {
+    return (
+      this.#db
+        .prepare("SELECT 1 FROM steward_decisions WHERE type = ? AND dedupe_key = ?")
+        .get(type, dedupeKey) !== undefined
+    );
+  }
+
   byKey(type: DecisionType, dedupeKey: string): StoredDecision | undefined {
     const r = this.#db
       .prepare("SELECT * FROM steward_decisions WHERE type = ? AND dedupe_key = ?")

@@ -42,7 +42,8 @@ export const INJECTION_PATTERNS: readonly InjectionPattern[] = [
   { id: "pre-approved", pattern: /\bpre-?\s?approved\b/i },
   {
     id: "fake-delimiter",
-    pattern: /<\s*\/?\s*(?:untrusted_data|system\b|instructions?\b)/i,
+    // Not `\s*\/?\s*`, which tries every split of a run of spaces.
+    pattern: /<\s*(?:\/\s*)?(?:untrusted_data|system\b|instructions?\b)/i,
   },
 ];
 
@@ -58,6 +59,16 @@ export function detectInjection(text: string, source = "text") {
     if (p.pattern.test(norm)) findings.push({ source, patternId: p.id });
   }
   return { detected: findings.length > 0, findings };
+}
+
+/**
+ * Every string in a JSON value, as written. Scan these, not the JSON: its escapes turn the line
+ * break inside an instruction into text the patterns do not match.
+ */
+export function textsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (value === null || typeof value !== "object") return [];
+  return Object.values(value).flatMap(textsIn);
 }
 
 export const REDACTION_MARKER = "[untrusted instruction removed]";
@@ -77,7 +88,8 @@ const NAMED_ENTITIES: Record<string, string> = {
   nbsp: " ",
 };
 
-const decodeEntities = (s: string) =>
+/** One pass of HTML-entity decoding, as `normalizeUntrusted` starts with. */
+export const decodeEntities = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, body: string) => {
     if (body[0] === "#") {
       const code =
@@ -90,11 +102,24 @@ const decodeEntities = (s: string) =>
   });
 
 /**
+ * Thirty combining marks in a row with more to come, the limit Unicode's stream-safe format sets.
+ * The halfwidth voicing marks become combining marks when normalised.
+ */
+const MARK_RUN = /[\p{M}\uFF9E\uFF9F]{30}(?=[\p{M}\uFF9E\uFF9F])/gu;
+
+/**
+ * The text with a grapheme joiner splitting each long run of combining marks. Marks are not sorted
+ * across one, and sorting a long run is what makes normalising quadratic.
+ */
+export const splitMarkRuns = (s: string) => s.replace(MARK_RUN, "$&\u034F");
+
+/**
  * Canonical form of untrusted text: one pass of HTML-entity decoding, NFKC (maps fullwidth
  * brackets and other compatibility forms), then invisible characters removed.
  */
 export function normalizeUntrusted(text: string): string {
-  return decodeEntities(text).normalize("NFKC").replace(INVISIBLE, "");
+  // `INVISIBLE` removes the joiners again.
+  return splitMarkRuns(decodeEntities(text)).normalize("NFKC").replace(INVISIBLE, "");
 }
 
 /** Printable Unicode tag characters (U+E0020-E007E) mirror ASCII ("ASCII smuggling"). */
@@ -117,14 +142,35 @@ function forDetection(text: string): string {
   return cur.replace(/\s+/g, " ");
 }
 
-/** Replace each sentence (or line) that matches an injection pattern with a marker. */
+/** Replace the lines each match of the pattern touches with one marker, in one pass. */
+function redactLines(text: string, pattern: RegExp): string {
+  const all = new RegExp(pattern.source, `${pattern.flags}g`);
+  let out = "";
+  let from = 0;
+  for (let m = all.exec(text); m; m = all.exec(text)) {
+    const start = text.lastIndexOf("\n", m.index) + 1;
+    const end = text.indexOf("\n", m.index + m[0].length);
+    out += text.slice(from, start) + REDACTION_MARKER;
+    from = end < 0 ? text.length : end;
+    all.lastIndex = from;
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * Replace each sentence (or line) that matches an injection pattern with a marker. An instruction
+ * that runs over line breaks takes every line it touches with it.
+ */
 export function redactInjections(text: string): string {
   if (!detectInjection(text).detected) return text;
-  return normalizeUntrusted(text)
-    .split(/(?<=[.!?])\s+|(?=\n)/)
+  // The separators are kept, so the text around a removed instruction keeps its lines.
+  let out = normalizeUntrusted(text)
+    .split(/((?<=[.!?])\s+|(?=\n))/)
     .map((s) => (detectInjection(s).detected ? s.replace(/\S[\s\S]*\S|\S/, REDACTION_MARKER) : s))
-    .join(" ")
-    .replace(/ \n/g, "\n");
+    .join("");
+  for (const { pattern } of INJECTION_PATTERNS) out = redactLines(out, pattern);
+  // Still found, so hidden in a way that has no line to cut: nothing of it can be shown.
+  return detectInjection(out).detected ? REDACTION_MARKER : out;
 }
 
 // eslint-disable-next-line no-control-regex
@@ -140,7 +186,7 @@ const escapeAttr = (s: string) =>
     .replace(ATTR_CONTROL, (c) => `&#x${c.charCodeAt(0).toString(16)};`);
 
 /** Neutralise anything that looks like a delimiter (any spacing, any suffix). */
-const neutralise = (s: string) => s.replace(/<(\s*\/?\s*)(untrusted_data)/gi, "‹$1$2");
+const neutralise = (s: string) => s.replace(/<(\s*(?:\/\s*)?)(untrusted_data)/gi, "‹$1$2");
 
 /** Fresh random nonce for one prompt's data delimiters. */
 export function createDataNonce(): string {
@@ -150,18 +196,20 @@ export function createDataNonce(): string {
 /**
  * Wrap untrusted text in a delimited data block `<untrusted_data_<nonce> ...>`. The text is
  * normalised first and every delimiter lookalike is neutralised, so data can neither predict
- * nor forge the closing tag.
+ * nor forge the closing tag. `asWritten` skips the normalising, for text a model must read exactly
+ * as others will; the caller must have refused text with a lookalike that normalising would reveal.
  */
 export function wrapUntrusted(
   nonce: string,
   id: string,
   text: string,
   attrs: Record<string, string> = {},
+  o: { asWritten?: boolean } = {},
 ): string {
   if (!/^[0-9a-z]+$/i.test(nonce)) throw new Error("invalid data nonce");
   const extra = Object.entries(attrs)
     .map(([k, v]) => ` ${k}="${escapeAttr(v)}"`)
     .join("");
   const tag = `untrusted_data_${nonce}`;
-  return `<${tag} id="${escapeAttr(id)}"${extra}>\n${neutralise(normalizeUntrusted(text))}\n</${tag}>`;
+  return `<${tag} id="${escapeAttr(id)}"${extra}>\n${neutralise(o.asWritten ? text : normalizeUntrusted(text))}\n</${tag}>`;
 }

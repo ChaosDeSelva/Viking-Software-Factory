@@ -18,6 +18,8 @@ export interface SettingsRouteOptions {
   version: string;
   /** Before a project purge (stop background work on its executions). */
   beforePurge?: (projectId: string) => Promise<void>;
+  /** Once the rows are gone, or the purge failed (allow background work again). */
+  afterPurge?: (projectId: string) => void;
   /** Erasing immutable task evidence is an approval (review I1). */
   approvals: ApprovalAuthority;
   /** After settings are saved (re-attach Mimir runs, review m2). */
@@ -116,14 +118,18 @@ export function settingsRoutes(app: FastifyInstance, s: Services, o: SettingsRou
           "invalid_state",
           "the project has immutable task evidence; send eraseEvidence: true to erase it (id and hash are kept)",
         );
-      await o.beforePurge?.(project.id);
-      s.db.transaction(() => {
-        // Delivery rows have no FK to projects: delete them while the plans still exist.
-        purgeDeliveryData(s.db, project.id, deliveryPurgeTargets(s.db, project.id), ownKey);
-        // Cascades through every package table; refused (409) while task evidence exists.
-        s.knowledge.projects.purge(project.id, { eraseEvidence: body.eraseEvidence === true });
-        s.commands.purgeProject(project.id, ownKey);
-      })();
+      try {
+        await o.beforePurge?.(project.id);
+        s.db.transaction(() => {
+          // Delivery rows have no FK to projects: delete them while the plans still exist.
+          purgeDeliveryData(s.db, project.id, deliveryPurgeTargets(s.db, project.id), ownKey);
+          // Cascades through every package table; refused (409) while task evidence exists.
+          s.knowledge.projects.purge(project.id, { eraseEvidence: body.eraseEvidence === true });
+          s.commands.purgeProject(project.id, ownKey);
+        })();
+      } finally {
+        o.afterPurge?.(project.id);
+      }
       // The planner's exported copies of the project's source go with the rest of its data.
       await removeSnapshots(s.dataDir, project.id);
       // So does the factory-owned clone its PR reviews ran in.

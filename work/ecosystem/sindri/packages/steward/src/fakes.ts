@@ -74,6 +74,10 @@ export const specReview = (over: Partial<SpecApprovalSubject> = {}): SpecApprova
   highRiskAssumptions: [],
   untrustedFlagged: false,
   unverifiedClaims: 0,
+  content: {
+    goals: ["Import reports from CSV"],
+    acceptanceCriteria: [{ id: "AC-1", text: "A CSV file is imported", verification: "test" }],
+  },
   ...over,
 });
 
@@ -87,6 +91,7 @@ export const planProposed = (over: Partial<PlanApprovalSubject> = {}): PlanAppro
   specApproved: true,
   tasks: [{ id: "T1", objective: "Implement import" }],
   problems: [],
+  content: { tasks: [{ id: "T1", objective: "Implement import", inputs: ["spec"], outputs: [] }] },
   ...over,
 });
 

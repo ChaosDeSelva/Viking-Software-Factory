@@ -43,6 +43,9 @@ export async function api(path: string, options: RequestInit = {}): Promise<R> {
     throw Object.assign(Error(data.message ?? `HTTP ${r.status}`), {
       code: data.code,
       details: data.details,
+      // The outcome is open: sending again with the same key continues this request.
+      retryable: data.retryable === true,
+      status: r.status,
     });
   return data;
 }

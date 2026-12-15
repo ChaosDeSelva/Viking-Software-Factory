@@ -5,6 +5,7 @@ All four apps share one layout.
 ## What do you want to do?
 
 - [Start a first local project and run a plan](/docs/ticket-to-delivery#start-your-first-local-project)
+- [Hand a job to Jarl from Claude Code or Codex](/docs/operator-guide#hand-work-to-jarl)
 - [Find out why a task is waiting](/docs/operator-guide#find-your-next-action)
 - [Check which commit and tests QA reviewed](/docs/operator-guide#check-what-qa-tested)
 - [Find the verified commit and create a local branch](/docs/operator-guide#find-the-verified-commit-and-create-a-local-branch)
@@ -18,7 +19,7 @@ The top bar holds the app switcher, the **project picker** and the tabs for the 
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sindri      | Overview; **Intake**: Inbox, Director; **Define**: Specs, Plans; **Execute**: Runs, Needs you; **Ship & learn**: Deliveries, Knowledge, Autonomy; the Project settings gear |
 | Mimir       | Overview, Missions, Crews, Reviews, Activity                                                                                                                                |
-| Heimdall    | **Watch**: Overview, Pipeline, Crews & agents, Execution graph, Activity; **Decide**: Quality & approvals, Autonomy; the **New work** button                                |
+| Heimdall    | **Watch**: Overview, Pipeline, Crews & agents, Execution graph, Activity; **Decide**: In progress, Quality & approvals, Autonomy, Jarl; the **New work** button             |
 | Skidbladnir | Worker fleet, Launch, Event history                                                                                                                                         |
 
 ## Bottom bar: everything global

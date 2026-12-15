@@ -1,8 +1,10 @@
+import { detectInjection, textsIn } from "@sindri/director";
 import { SpecBodySchema, type Specification } from "@sindri/specs";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ApprovalAuthority } from "../approval.js";
 import { ApiError, notFound, parseBody } from "../errors.js";
+import { recordOutsideRevision } from "../revision-origin.js";
 import type { Services } from "../services.js";
 
 const Draft = z.strictObject({
@@ -10,6 +12,10 @@ const Draft = z.strictObject({
   intakeId: z.string().min(1).optional(),
   request: z.string().trim().min(1).max(50_000),
 });
+/**
+ * `author` is accepted for older clients and not stored: any holder of the API token could send
+ * any name, and an answer's author is read as who gave it.
+ */
 const Answer = z.strictObject({
   questionId: z.string().min(1).max(200),
   answer: z.string().trim().min(1).max(20_000),
@@ -68,7 +74,7 @@ export function specRoutes(app: FastifyInstance, s: Services, approvals: Approva
     requireSpec(req.params.id);
     const body = parseBody(Answer, req.body);
     const spec = s.director().answer(req.params.id, body.questionId, body.answer, {
-      author: body.author ?? "user",
+      author: "user",
     });
     return reply.code(201).send({ spec, meta: meta(spec.id) });
   });
@@ -113,11 +119,23 @@ export function specRoutes(app: FastifyInstance, s: Services, approvals: Approva
   });
 
   app.post<IdParams>("/v1/specs/:id/approve", (req) => {
-    const approver = approvals.require(req);
+    const known = s.specs.get(req.params.id);
+    const approver = approvals.require(
+      req,
+      known && { action: "spec.approve", projectId: known.projectId, subjectId: known.id },
+    );
     requireSpec(req.params.id);
     const body = parseBody(Approve, req.body);
     // Sticky across the lineage (review C1): any flagged version needs the acknowledgement.
-    if (meta(req.params.id).untrustedInstructionDetected && body.acknowledgeUntrusted !== true)
+    const flagged = meta(req.params.id).untrustedInstructionDetected;
+    // Acknowledging means a person read the flagged text, so a delegate cannot.
+    if (flagged && approvals.isDelegated(approver))
+      throw new ApiError(
+        409,
+        "untrusted_unacknowledged",
+        "this spec was drafted from text with flagged instructions, so only a person can approve it: review it in the Specs screen (or `sindri approve spec`)",
+      );
+    if (flagged && body.acknowledgeUntrusted !== true)
       throw new ApiError(
         409,
         "untrusted_unacknowledged",
@@ -129,20 +147,32 @@ export function specRoutes(app: FastifyInstance, s: Services, approvals: Approva
   app.post<IdParams>("/v1/specs/:id/revise", (req, reply) => {
     requireSpec(req.params.id);
     const body = parseBody(Revise, req.body);
-    const spec = s.specs.revise(req.params.id, {
-      ...(body.title ? { title: body.title } : {}),
-      ...(body.body
-        ? { body: Object.fromEntries(Object.entries(body.body).filter(([, v]) => v !== undefined)) }
-        : {}),
-    });
-    // The revised text is untrusted too; the flag carries over (review C1).
-    const revisedMeta = s
-      .director()
-      .recordRevision(
-        req.params.id,
-        spec.id,
-        JSON.stringify({ title: body.title, body: body.body }),
-      );
-    return reply.code(201).send({ spec, meta: revisedMeta });
+    const director = s.director();
+    // One transaction: the version is never there without its flag and its origin.
+    const out = s.db.transaction(() => {
+      const spec = s.specs.revise(req.params.id, {
+        ...(body.title ? { title: body.title } : {}),
+        ...(body.body
+          ? {
+              body: Object.fromEntries(
+                Object.entries(body.body).filter(([, v]) => v !== undefined),
+              ),
+            }
+          : {}),
+      });
+      recordOutsideRevision(s.db, {
+        kind: "spec",
+        projectId: spec.projectId,
+        lineageId: spec.lineageId,
+        versionId: spec.id,
+        at: spec.createdAt,
+      });
+      // The revised text is untrusted too; the flag carries over (review C1). Entries are scanned
+      // one by one: two harmless entries can read like one instruction when joined.
+      const flagged = textsIn(body).filter((t) => detectInjection(t).detected);
+      const meta = director.recordRevision(req.params.id, spec.id, flagged.join("\n"));
+      return { spec, meta };
+    })();
+    return reply.code(201).send(out);
   });
 }

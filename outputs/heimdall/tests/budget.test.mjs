@@ -259,6 +259,7 @@ test("page paths serve the app, while missing assets and API paths stay 404", as
     "/",
     "/pipeline",
     "/autonomy/all",
+    "/jarl?job=J-12",
     "/docs/glossary?project=prj_demo",
   ]) {
     const r = await fetch(app.url + path);

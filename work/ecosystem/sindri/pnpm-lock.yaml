@@ -265,8 +265,8 @@ importers:
   apps/server:
     dependencies:
       '@factory/docs':
-        specifier: file:../../vendor/factory/factory-docs-0.1.21.tgz
-        version: file:vendor/factory/factory-docs-0.1.21.tgz
+        specifier: file:../../vendor/factory/factory-docs-0.1.22.tgz
+        version: file:vendor/factory/factory-docs-0.1.22.tgz
       '@sindri/delivery':
         specifier: workspace:*
         version: link:../../packages/delivery
@@ -282,6 +282,9 @@ importers:
       '@sindri/intake':
         specifier: workspace:*
         version: link:../../packages/intake
+      '@sindri/jarl':
+        specifier: workspace:*
+        version: link:../../packages/jarl
       '@sindri/knowledge':
         specifier: workspace:*
         version: link:../../packages/knowledge
@@ -326,8 +329,8 @@ importers:
   apps/web:
     dependencies:
       '@factory/docs':
-        specifier: file:../../vendor/factory/factory-docs-0.1.21.tgz
-        version: file:vendor/factory/factory-docs-0.1.21.tgz
+        specifier: file:../../vendor/factory/factory-docs-0.1.22.tgz
+        version: file:vendor/factory/factory-docs-0.1.22.tgz
       '@factory/ui':
         specifier: file:../../vendor/factory/factory-ui-0.1.21.tgz
         version: file:vendor/factory/factory-ui-0.1.21.tgz(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -430,8 +433,8 @@ importers:
         specifier: ^0.133.0
         version: 0.133.0(zod@4.6.7)
       '@factory/docs':
-        specifier: file:../../vendor/factory/factory-docs-0.1.21.tgz
-        version: file:vendor/factory/factory-docs-0.1.21.tgz
+        specifier: file:../../vendor/factory/factory-docs-0.1.22.tgz
+        version: file:vendor/factory/factory-docs-0.1.22.tgz
       '@sindri/intake':
         specifier: workspace:*
         version: link:../intake
@@ -499,6 +502,25 @@ importers:
       '@sindri/testing':
         specifier: workspace:*
         version: link:../testing
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.4
+        version: 5.0.4(@types/node@26.6.5)(@vitest/coverage-v8@5.0.4)(jsdom@30.1.2)(vite@8.3.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/jarl:
+    dependencies:
+      '@sindri/director':
+        specifier: workspace:*
+        version: link:../director
+      '@sindri/knowledge':
+        specifier: workspace:*
+        version: link:../knowledge
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -1007,8 +1029,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@factory/docs@file:vendor/factory/factory-docs-0.1.21.tgz':
-    resolution: {integrity: sha512-bh5iXjslLmuy6diQRscyLJGWwrbfGtPIkN7FS5husDfZAqbc/2V8j3YXIId0/wJszxpF/W9TnN/JaVd+3DtHtg==, tarball: file:vendor/factory/factory-docs-0.1.21.tgz}
+  '@factory/docs@file:vendor/factory/factory-docs-0.1.22.tgz':
+    resolution: {integrity: sha512-jjCldgKjKXF8ceBfhQijEMhnSCcbtunDZMly2rXbPXV0hUdqt3ESuehe9ryGhUjJFqW7m3paKkW69AXSMhXaAg==, tarball: file:vendor/factory/factory-docs-0.1.22.tgz}
     version: 0.1.21
     engines: {node: '>=24'}
 
@@ -3246,7 +3268,7 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@factory/docs@file:vendor/factory/factory-docs-0.1.21.tgz': {}
+  '@factory/docs@file:vendor/factory/factory-docs-0.1.22.tgz': {}
 
   '@factory/ui@file:vendor/factory/factory-ui-0.1.21.tgz(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:

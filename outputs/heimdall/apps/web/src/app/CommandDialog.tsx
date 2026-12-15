@@ -1,4 +1,4 @@
-// Every operator command stops here: what it does, its target and payload, and the audit reason.
+// Every operator command but a message to Jarl stops here: what it does, its target and payload, and the audit reason.
 import {
   Button,
   Callout,
@@ -57,6 +57,9 @@ export function commandTitle(action: string, body: R = {}): string {
     "project.feedbackGraph": "Change Feedback Graph link",
     "steward.mode": "Change steward mode",
     "steward.globalNote": "Add a note for the steward",
+    "jarl.stop": "Stop Jarl's job and cancel its run",
+    "jarl.grant": "Let Jarl approve specs and plans in this project",
+    "jarl.revoke": "Revoke Jarl's approval power in this project",
   };
   if (known[action]) return known[action];
   const [noun = "", verb = ""] = action.split(".");

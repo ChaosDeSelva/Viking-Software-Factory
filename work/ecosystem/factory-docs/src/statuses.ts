@@ -474,6 +474,38 @@ export const STATUS_GROUPS: readonly StatusGroup[] = [
     ],
   },
   {
+    key: "jarl-job",
+    noun: "Jarl job",
+    concept: "jarl",
+    values: [
+      v("working", "Working", "Jarl is moving the job along. Nothing needs you right now."),
+      v(
+        "needs_you",
+        "Needs you",
+        "The job waits for you: a question, an approval, a permission, a budget or a failed step.",
+        "Answer in chat or on the Jarl page. Approvals, permissions and budgets are settled in the apps.",
+      ),
+      v(
+        "delivered",
+        "Delivered",
+        "The run finished. Green only when every plan task's latest gate result passed.",
+        "Shown in a neutral colour when not every gate has been checked. Then review the result before you use it.",
+      ),
+      v(
+        "delivered_gates_failed",
+        "Delivered, gates failed",
+        "The run finished, but a task's latest gate result failed. Review it before you use it.",
+        "Sindri sends `delivered`; Heimdall shows this label when the gate results include a failure.",
+      ),
+      v("stopped", "Stopped", "You stopped the job. Jarl cancelled its run, if it had one."),
+      v(
+        "failed",
+        "Failed",
+        "The job ended without a delivery: its run failed or was cancelled, or its spec or plan is gone.",
+      ),
+    ],
+  },
+  {
     key: "steward-mode",
     noun: "steward mode",
     concept: "steward-mode",
@@ -483,7 +515,7 @@ export const STATUS_GROUPS: readonly StatusGroup[] = [
       v(
         "auto",
         "Automatic",
-        "The steward acts by itself when confident enough. Never allowed for approvals.",
+        "The steward acts by itself when confident enough. Never allowed for approvals; Jarl can accept those in projects where you granted it.",
         "It applies only when at least 0.6 confident, and for escalations only retry and skip, at most one automatic retry per task.",
       ),
     ],
@@ -1121,6 +1153,7 @@ export const APP_GROUPS: Readonly<Record<AppId, readonly string[]>> = {
     "review-post",
     "review-verdict",
     "severity",
+    "jarl-job",
   ],
   skidbladnir: ["skid-worker", "ssm-command", "terminal", "skid-mode", "connection"],
 };

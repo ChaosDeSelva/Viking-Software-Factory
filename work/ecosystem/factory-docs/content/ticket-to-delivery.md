@@ -35,7 +35,7 @@ Status: spec [Draft](/docs/statuses#draft-spec-status).
 ## 3. Review and approve the spec: {{screen:sindri.specs}}
 
 - Read the problem, goals, constraints, acceptance criteria and risks. Fix anything with _Edit specification_ (saves a new version).
-- **Submit for review**, then **Approve**. Approving asks for the pairing code once per session.
+- **Submit for review**, then **Approve**. Approving asks for the pairing code once per session. If [Jarl](/docs/operator-guide#hand-work-to-jarl) runs the job in a project you granted, it can approve this spec and its plan for you. Once you edit one, approving it is up to you.
 - If the spec says _Untrusted instructions detected_, read what was flagged and tick the acknowledgement before approving.
 
 Status: Draft → [In review](/docs/statuses#in-review-spec-status) → [Approved](/docs/statuses#approved-spec-status). Approved versions never change.

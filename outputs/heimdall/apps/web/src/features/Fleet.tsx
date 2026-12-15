@@ -27,6 +27,7 @@ import {
   type Column,
 } from "@factory/ui";
 import { useHeimdall } from "../app/context";
+import { CodeInput } from "../components/CodeInput";
 import { LearnMore, Status } from "../components/app";
 import { AccessCallout } from "./AccessCallout";
 
@@ -372,7 +373,7 @@ export function FleetPage() {
           <Grid gap={4} className="items-end">
             <GridItem span={5}>
               <Field label="Supervisor ID">
-                <Input
+                <CodeInput
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="build-watch"
@@ -503,7 +504,7 @@ export function FleetPage() {
             <Grid gap={4}>
               <GridItem span={5}>
                 <Field label="Runtime session ID" term="Agent session">
-                  <Input
+                  <CodeInput
                     value={sessionId}
                     onChange={(e) => setSessionId(e.target.value)}
                   />
@@ -711,7 +712,7 @@ function SupervisorPolicy({
         <Grid gap={4}>
           <GridItem span={6}>
             <Field label="Mission ID" term="Mission">
-              <Input
+              <CodeInput
                 value={mission}
                 disabled={!!locked || fixed}
                 onChange={(e) => setMission(e.target.value)}

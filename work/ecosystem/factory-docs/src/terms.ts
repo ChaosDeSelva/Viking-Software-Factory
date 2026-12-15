@@ -71,10 +71,18 @@ export const TERMS: readonly TermSource[] = [
     ["mimir", "runtime", "agent-session"],
   ),
   t(
+    "Jarl",
+    "autonomy",
+    "Takes a request in plain words and moves it through the factory as a job, asking you when it needs an answer.",
+    "Tell Jarl what you want from Claude Code, Codex or Heimdall's Jarl page. It drafts the spec, gets it planned, starts the approved plan and stops at a verified delivery. In a project you granted, it can also answer spec questions, approve its own job's spec and plan when the steward recommends it, and retry a failed task once. See [Hand work to Jarl](/docs/operator-guide#hand-work-to-jarl).",
+    ["steward", "spec", "plan", "run"],
+    ["jarl job"],
+  ),
+  t(
     "Steward",
     "autonomy",
     "Sindri's learning loop. Recommends a decision whenever you would otherwise have to make one, and records what came of it.",
-    "The steward covers five decision types: answering spec questions, resolving escalations, suggesting rework, and recommending spec and plan approval. You accept, change or reject each recommendation. Per type you can let it act by itself once its record is good, except approvals, which are never automatic. Learning means it retrieves your notes, past decisions, approved knowledge and Feedback Graph lessons; no model is trained.",
+    "The steward covers five decision types: answering spec questions, resolving escalations, suggesting rework, and recommending spec and plan approval. You accept, change or reject each recommendation. Per type you can let it act by itself once its record is good, except approvals, which the steward never applies itself. In a project where you granted it, Jarl can accept the steward's spec and plan approvals. Learning means it retrieves your notes, past decisions, approved knowledge and Feedback Graph lessons; no model is trained.",
     ["autonomy", "decision-type", "steward-mode", "recommendation", "notes-for-the-steward"],
   ),
   t(
@@ -807,7 +815,7 @@ export const TERMS: readonly TermSource[] = [
     "Decision type",
     "autonomy",
     "A kind of decision the steward handles: spec answer, escalation, rework suggestion, spec approval, plan approval.",
-    "Spec and plan approval can only be recommended, never automatic.",
+    "For spec and plan approval the steward only recommends. Jarl can accept those in a project where you granted it.",
     ["steward", "steward-mode"],
   ),
   t(

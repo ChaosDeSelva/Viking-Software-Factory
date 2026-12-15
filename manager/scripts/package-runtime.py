@@ -9,9 +9,11 @@ def arguments(argv=None):
  # No default version: a stale label would collide with an installed release or never look newer.
  p=argparse.ArgumentParser();p.add_argument('--source',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--version',required=True);p.add_argument('--skip-build',action='store_true');p.add_argument('--bifrost',type=Path);p.add_argument('--hulder',type=Path);p.add_argument('--companion',type=Path)
  return p.parse_args(argv)
+# `viking mcp` runs jarl-mcp.mjs directly, so no import of factory.mjs reaches it.
+LOCAL_FACTORY_ENTRIES=['factory.mjs','jarl-mcp.mjs']
 def local_factory_files(directory):
- """factory.mjs and every module it reaches by relative import inside `directory` (the rest is packaged separately)."""
- directory=directory.resolve();found=set();pending=[directory/'factory.mjs']
+ """The entry points and every module they reach by relative import inside `directory` (the rest is packaged separately)."""
+ directory=directory.resolve();found=set();pending=[directory/name for name in LOCAL_FACTORY_ENTRIES]
  while pending:
   f=pending.pop()
   if f in found:continue

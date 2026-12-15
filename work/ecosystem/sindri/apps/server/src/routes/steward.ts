@@ -5,6 +5,7 @@ import {
   DECISION_TYPES,
   MODES,
   Steward,
+  type ApprovalInputs,
   type LessonSource,
 } from "@sindri/steward";
 import type { FastifyInstance } from "fastify";
@@ -91,6 +92,7 @@ export function stewardRoutes(
     now: () => Date;
     resumeOnReady?: boolean;
     fixedProvider?: boolean;
+    approvalInputs?: (projectId: string) => ApprovalInputs;
   },
 ): Steward {
   // Structural: the steward package does not depend on @sindri/feedback-graph.
@@ -108,6 +110,7 @@ export function stewardRoutes(
     lessons,
     knowledge: s.knowledge,
     now: o.now,
+    ...(o.approvalInputs ? { approvalInputs: o.approvalInputs } : {}),
     ...(o.tickMs !== undefined ? { tickMs: o.tickMs } : {}),
     ...(o.nudgeMs !== undefined ? { nudgeMs: o.nudgeMs } : {}),
     ...(o.autoMinConfidence !== undefined ? { autoMinConfidence: o.autoMinConfidence } : {}),

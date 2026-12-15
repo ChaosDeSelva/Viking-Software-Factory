@@ -46,6 +46,7 @@ import {
   ProposalView,
   ResearchView,
 } from "../features/WorkDelivery";
+import { ownerJob } from "../features/jarlState";
 import { WorkKindBadge } from "../features/WorkForms";
 import { gateResult, kindOf } from "../features/workKinds";
 import {
@@ -1138,7 +1139,21 @@ export function Inspector({
       });
     // A revision repeats a kind of plan already approved once: one click plans and runs it.
     const revision = revisionOf(record, all);
+    // Jarl goes on by itself once its job's record is approved, so the steps it takes next are
+    // not offered: taking them here too would plan or run the work twice.
+    const jarlJob = ownerJob(state, kind, record.id);
     const actions = [
+      ...(jarlJob
+        ? [
+            {
+              id: "approve-jarl",
+              label: "Approve for Jarl",
+              when: ["draft", "review"],
+              why: approveWhy,
+              run: approval({}),
+            },
+          ]
+        : []),
       kind === "specs"
         ? revision
           ? {
@@ -1194,11 +1209,16 @@ export function Inspector({
               propose("execution.create", "new", { planId: record.id }),
           },
     ];
-    const next = actions.find((a) => a.when.includes(record.status));
+    const next = jarlJob
+      ? actions.find(
+          (a) => a.id === "approve-jarl" && a.when.includes(record.status),
+        )
+      : actions.find((a) => a.when.includes(record.status));
     // Below the next step: only what still applies (approving without going on).
     const rest = actions.filter(
       (a) =>
         a !== next &&
+        !jarlJob &&
         ["approve", "submit"].includes(a.id) &&
         ["draft", "review"].includes(record.status),
     );
@@ -1230,7 +1250,16 @@ export function Inspector({
         <Reasons reasons={[next?.why]} />
       </div>
     );
-    if (revision && ["draft", "review"].includes(record.status))
+    if (jarlJob)
+      add(
+        "review",
+        <Callout tone="info" title={`Part of Jarl's job ${jarlJob.id}`}>
+          {["draft", "review"].includes(record.status)
+            ? `Approve this ${noun} and Jarl ${kind === "specs" ? "plans" : "runs"} it.`
+            : `Jarl takes this ${noun} on from here. Stop the job on the Jarl page to go on by hand.`}
+        </Callout>,
+      );
+    if (revision && !jarlJob && ["draft", "review"].includes(record.status))
       add(
         "review",
         <Callout tone="info" title="This is a revision">

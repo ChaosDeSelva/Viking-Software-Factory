@@ -7,7 +7,6 @@ import {
   DataTable,
   EmptyState,
   Id,
-  Input,
   Page,
   PageHeader,
   Section,
@@ -15,6 +14,7 @@ import {
 } from "@factory/ui";
 import { useState } from "react";
 import { useHeimdall } from "../app/context";
+import { CodeInput } from "../components/CodeInput";
 import { IntakeStatus, LearnMore, Status, label } from "../components/app";
 import type { R } from "../lib/api";
 import { navigate } from "../lib/router";
@@ -174,7 +174,7 @@ export function PipelinePage() {
         term="Pipeline"
         scope={{ project: projectName }}
         actions={
-          <Input
+          <CodeInput
             aria-label="Search records"
             prefix="search"
             placeholder="Filter by title, ID or status"

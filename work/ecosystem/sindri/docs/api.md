@@ -6,8 +6,8 @@ Source: the routes registered by `buildServer` (`apps/server/src/app.ts` and `ap
 
 * Base `http://127.0.0.1:7800`. Loopback only unless `SINDRI_ALLOW_REMOTE=1` with TLS.
 * Every `/v1/*` route except `GET /v1/health` needs `Authorization: Bearer <token>` (`sindri token show`).
-* `POST`, `PUT` and `DELETE` need an `Idempotency-Key` header (422 `idempotency_key_required` otherwise), except `POST /v1/approval-session`, whose response holds a secret and is never stored, and the read-only `POST /v1/guide/ask`. The same key with the same request replays the stored response with `Idempotency-Replayed: true`; the same key with a different request is 409 `idempotency_mismatch`; a request still running is 409 `idempotency_in_progress`; 5xx outcomes release the key.
-* Approvals (spec approve, plan approve, PR request, accepting or rejecting a research document, posting a PR review to GitHub) also need `X-Sindri-Approval: <approval secret>` from `POST /v1/approval-session`, which trades the pairing code printed by `sindri start` for a secret. Without it: 403 `approval_required`.
+* `POST`, `PUT` and `DELETE` need an `Idempotency-Key` header (422 `idempotency_key_required` otherwise), except `POST /v1/approval-session`, whose response holds a secret and is never stored, and the read-only `POST /v1/guide/ask`. The same key with the same request replays the stored response with `Idempotency-Replayed: true`; the same key with a different request is 409 `idempotency_mismatch`; a request still running is 409 `idempotency_in_progress`; 5xx outcomes release the key. Keys starting with `jarl:` are reserved (422 `idempotency_key_required`).
+* Approvals (spec approve, plan approve, PR request, accepting or rejecting a research document, posting a PR review to GitHub, retracting or superseding accepted Steward guidance) also need `X-Sindri-Approval: <approval secret>` from `POST /v1/approval-session`, which trades the pairing code printed by `sindri start` for a secret. Without it: 403 `approval_required`. Jarl approves a spec or plan of its own job with an in-process, single-use secret scoped to that record; no route returns one, and every other approval route refuses it ([security.md](security.md#delegated-approvals-jarl)).
 * A request with an `Origin` outside the allowlist gets 403 `origin_forbidden`; a non loopback `Host` gets 403 `host_forbidden`.
 * Errors use `{ "error": { "code", "message", "details?" } }`. JSON responses (except settings) are display sanitized server side: markup is stripped and strings are cut at 64 KB. The one exception inside a response is the `patch` field of `GET /v1/deliveries/:id/local`, which is served byte for byte so it applies; render it as text.
 * A failed LLM provider call is 503 `provider_unavailable` (`provider_unavailable`, `auth`, `rate_limited`) or 503 `provider_error` (`timeout`, `invalid_output`, `refused`, `api_error`). The message names the cause in brackets, and `details.reason`, when present, is the end of what the provider's CLI reported, with secrets redacted.
@@ -22,7 +22,7 @@ Source: the routes registered by `buildServer` (`apps/server/src/app.ts` and `ap
 | 429    | `approval_locked` (too many wrong pairing codes; restart the server), `rate_limited` (Guide)                  |
 | 501    | `not_supported` (harness install, pin, verify: Brokkr operations)                                             |
 | 502    | `mimir_error` (Mimir answered with a local delivery result Sindri cannot read), `mirror_failed` (the PR review clone could not be prepared), `github_error` (`gh` failed while posting) |
-| 503    | `local_only`, `mimir_unavailable` (not configured or not reachable), `mimir_error`, `provider_unavailable`, `provider_error`, `not_connected` |
+| 503    | `local_only`, `mimir_unavailable` (not configured or not reachable), `mimir_error`, `provider_unavailable`, `provider_error`, `not_connected`, `busy` (Jarl has too many messages waiting) |
 | 500    | `internal`                                                                                                    |
 
 ## Server, approvals, settings
@@ -60,15 +60,15 @@ Source: the routes registered by `buildServer` (`apps/server/src/app.ts` and `ap
 | GET    | `/v1/specs/diff`              | `?from=&to=`                                       | `{diff}`                                                                                 |
 | GET    | `/v1/specs/:id`               |                                                    | `{spec, meta, lineage[]}`                                                                |
 | GET    | `/v1/specs/:id/questions`     |                                                    | `{questions}` (blocking only)                                                            |
-| POST   | `/v1/specs/:id/answer`        | `{questionId, answer, author?}`                    | 201 `{spec, meta}` (a revised version)                                                   |
+| POST   | `/v1/specs/:id/answer`        | `{questionId, answer, author?}`                    | 201 `{spec, meta}` (a new version; not a revision for Jarl). `author` is accepted and ignored: the answer is stored as given by `user` |
 | GET    | `/v1/specs/:id/render`        |                                                    | `{markdown}`                                                                             |
 | POST   | `/v1/specs/:id/submit`        | `{}`                                               | `{spec}`; 409 `invalid_state` when the spec has no acceptance criteria                   |
-| POST   | `/v1/specs/:id/approve`       | `{}` + `X-Sindri-Approval`                         | `{spec}` (approver is the approval session's principal); 409 while blocking questions remain or the spec has no acceptance criteria |
-| POST   | `/v1/specs/:id/revise`        | `{title?, body?}`                                  | 201 `{spec}`                                                                             |
+| POST   | `/v1/specs/:id/approve`       | `{}` + `X-Sindri-Approval`                         | `{spec}` (approver is the approval session's principal, or `jarl#<grantId>`); 409 while blocking questions remain or the spec has no acceptance criteria |
+| POST   | `/v1/specs/:id/revise`        | `{title?, body?}`                                  | 201 `{spec, meta}`. Jarl cannot approve any version of a revised spec                    |
 | GET    | `/v1/knowledge`               | `?projectId=&q=`                                   | `{entries}` (each with `sources`)                                                        |
 | POST   | `/v1/knowledge`               | `{projectId, claim, sourceRefs (>=1), confidence}` | 201 `{entry}`                                                                            |
-| POST   | `/v1/knowledge/:id/retract`   | `{reason}`                                         | `{entry}`; 409 if already retracted                                                      |
-| POST   | `/v1/knowledge/:id/supersede` | `{claim, sourceRefs, confidence}`                  | 201 `{entry}`; 409 if the entry is not valid                                             |
+| POST   | `/v1/knowledge/:id/retract`   | `{reason}`                                         | `{entry}`; 409 if already retracted. Accepted Steward guidance also needs `X-Sindri-Approval` (403 `approval_required`) |
+| POST   | `/v1/knowledge/:id/supersede` | `{claim, sourceRefs, confidence}`                  | 201 `{entry}`; 409 if the entry is not valid. Accepted Steward guidance also needs `X-Sindri-Approval`, and its replacement is ordinary knowledge, not guidance |
 | GET    | `/v1/knowledge/:id/history`   |                                                    | `{history}`                                                                              |
 | GET    | `/v1/skills`                  |                                                    | `{skills:[{id, name, description, sourcePath, digest, bytes, importedAt, updatedAt, changedOnDisk, missingOnDisk}]}` |
 | POST   | `/v1/skills`                  | `{path}` (absolute folder)                         | 201 `{imported:[skill], skipped:[{path, reason}]}`; imports `<path>/SKILL.md`, or each direct child folder with one. `reason`: `symlink_escapes`, `too_large` (over 64 KB), `not_a_file`, `unreadable`. 422 relative path or no SKILL.md; 404 missing folder |
@@ -84,12 +84,12 @@ Source: the routes registered by `buildServer` (`apps/server/src/app.ts` and `ap
 | ------ | ------------------------------ | --------------------------------------------------------------- | ----------------------------------------------------------- |
 | POST   | `/v1/plans/propose`            | `{specId}` (an approved spec)                                   | 201 `{plan, versions, harnessSource}`                       |
 | GET    | `/v1/plans`                    | `?projectId=` or `?specId=`                                     | `{plans}`                                                   |
-| GET    | `/v1/plans/:id`                |                                                                 | `{plan, versions}`                                          |
+| GET    | `/v1/plans/:id`                |                                                                 | `{plan, versions}`. A plan may carry `needsPerson: {reasons: string[]}`: Jarl and delegated approvals leave it to a person |
 | GET    | `/v1/plans/:id/versions`       |                                                                 | `{versions}`                                                |
 | GET    | `/v1/plans/:id/dry-run`        |                                                                 | `{dryRun}`                                                  |
 | POST   | `/v1/plans/:id/submit`         | `{}`                                                            | `{plan}`                                                    |
-| POST   | `/v1/plans/:id/approve`        | `{acknowledgeUntrusted?}` + `X-Sindri-Approval`                 | `{plan}`; 409 `untrusted_unacknowledged` for a plan built from flagged instructions without the acknowledgement, 409 when its spec version has been replaced |
-| POST   | `/v1/plans/:id/revise`         | `{tasks:[PlanTask]}`                                            | 201 `{plan, versions}`                                      |
+| POST   | `/v1/plans/:id/approve`        | `{acknowledgeUntrusted?}` + `X-Sindri-Approval`                 | `{plan}`; 409 `untrusted_unacknowledged` for a plan built from flagged instructions without the acknowledgement, and always for a delegated approval of a flagged plan or one with `needsPerson`, 409 when its spec version has been replaced |
+| POST   | `/v1/plans/:id/revise`         | `{tasks:[PlanTask]}`                                            | 201 `{plan, versions}`. Jarl cannot approve any version of a revised plan |
 | GET    | `/v1/harnesses`                |                                                                 | `{source, harnesses}` (`fake` fixtures unless Brokkr is enabled) |
 | GET    | `/v1/harnesses/repo-signals`   | `?projectId=`                                                   | `{source, signals}`                                         |
 | GET    | `/v1/harnesses/:name`          |                                                                 | `{source, name, versions}`                                  |
@@ -204,6 +204,28 @@ The steward's decision log, modes, notes and guidance ([steward.md](steward.md))
 | POST   | `/v1/steward/notes`                      | `{projectId: string\|null, text}` (`null` is a global note)         | 201 `{note}`; 404 unknown project                                                          |
 | GET    | `/v1/steward/guidance`                   | `?projectId=`                                                       | `{guidance:[{id, projectId, type, rule, decisionIds, status, entryId, decidedBy, decidedAt, reason, createdAt}]}` |
 | POST   | `/v1/steward/guidance/:id/decision`      | `{decision:"accepted"\|"rejected", reason?}` + `X-Sindri-Approval`  | `{guidance}`; accepting records task evidence and a knowledge entry; 409 when already decided |
+
+## Jarl
+
+Jobs, messages and grants ([jarl.md](jarl.md)). The bearer token is enough for everything except
+creating a grant. `POST`, `PUT` and `DELETE` need an `Idempotency-Key`.
+
+| Method | Path                          | Body or query                                                                 | Response                                                                                     |
+| ------ | ----------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| POST   | `/v1/jarl/messages`           | `{message (1 to 8000 characters), jobId?, projectId?, projectPath?, source?, needId?}`. `needId` (up to 1000 characters) names an open need of `jobId` (422 without `jobId`); the message is then the bare answer to that need | `{done, messageSeq, reply, job, cursor}`. `job` is the new job when the message started one. Pass `cursor` to updates to read what follows the reply. `done: false` when reading the message outlasts the wait: the reply then arrives in updates. 503 `busy` when 20 messages of the project, or 50 in all, wait to be read, and 503 `invalid_state` while the project's data is being deleted: nothing was stored, and the same `Idempotency-Key` can be sent again |
+| GET    | `/v1/jarl/jobs`               | `?projectId=&open=1&limit=`                                                   | `{jobs}`, newest first                                                                       |
+| GET    | `/v1/jarl/jobs/:id`           |                                                                               | `{job, messages, events}`, with the whole history, oldest first. A reply in `messages` carries `replyTo`, the `seq` of the message it answers. 404 unknown id |
+| GET    | `/v1/jarl/updates`            | `?jobId=&after=&waitSeconds=` (0 to 50)                                       | `{cursor, jobs, messages, events}`; returns early when something new lands. Pass `cursor` back as `after`. With `jobId`, a message that became the job's when it was read carries `position`, its place in the job's conversation. A reply carries `replyTo`, the `seq` of the message it answers |
+| POST   | `/v1/jarl/jobs/:id/stop`      | `{}`                                                                          | `{job}`; stops its run too. 409 `invalid_state` once delivered or failed                     |
+| GET    | `/v1/jarl/grants`             |                                                                               | `{grants:[{projectId, projectName, grant (the active one or null), limits:{maxOpenJobs, maxJobsPerDay}, openJobs, jobsToday}]}`, one per registered project |
+| PUT    | `/v1/jarl/grants/:projectId`  | `{}` + `X-Sindri-Approval` (an operator's; a delegated one is refused)        | `{grant}`; replaces an active grant                                                          |
+| DELETE | `/v1/jarl/grants/:projectId`  |                                                                               | `{grant}`, null when there was none. No approval needed                                      |
+
+A `Job` is `{id, projectId, projectName, title, request, status, phase, links:{intakeId, specId, planId, executionId}, needs, summary, createdAt, updatedAt, finishedAt}`.
+
+* `status`: `working`, `needs_you`, `delivered`, `stopped`, `failed`.
+* `phase`: `draft`, `questions`, `spec_approval`, `plan`, `plan_approval`, `run`, `done`.
+* `needs[]`: `{id, kind, text, recommendation, answerIn, href}`. `kind` is `question`, `escalation`, `spec_approval`, `plan_approval`, `agent_permission`, `budget` or `problem`. `answerIn: "ui"` means a message cannot settle it. `href` is a Heimdall path. Reply texts carry no links or paths.
 
 ## Guide
 

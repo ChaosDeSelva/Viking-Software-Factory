@@ -1,5 +1,5 @@
 import { ApprovalUnlock } from "../components/ApprovalUnlock.js";
-import type { KnowledgeProposal } from "../api/client.js";
+import { ApiError, type KnowledgeProposal } from "../api/client.js";
 import { useState } from "react";
 import type { KnowledgeEntry, SearchHit, SourceRef } from "../api/types.js";
 import { EmptyState, InfoHint, Page, Stack, Toolbar } from "@factory/ui";
@@ -53,6 +53,8 @@ export function KnowledgeScreen() {
     id: string;
     kind: "retract" | "supersede";
     text: string;
+    /** The server refused it without the approval secret. */
+    refused?: boolean;
   } | null>(null);
 
   const header = (
@@ -487,14 +489,23 @@ export function KnowledgeScreen() {
                               ev.preventDefault();
                               if (!action.text.trim()) return;
                               void run(async () => {
-                                if (action.kind === "retract")
-                                  await api.retractKnowledge(e.id, action.text.trim());
-                                else
-                                  await api.supersedeKnowledge(e.id, {
-                                    claim: action.text.trim(),
-                                    sourceRefs: e.sourceRefs,
-                                    confidence: e.confidence,
-                                  });
+                                try {
+                                  if (action.kind === "retract")
+                                    await api.retractKnowledge(e.id, action.text.trim());
+                                  else
+                                    await api.supersedeKnowledge(e.id, {
+                                      claim: action.text.trim(),
+                                      sourceRefs: e.sourceRefs,
+                                      confidence: e.confidence,
+                                    });
+                                } catch (err) {
+                                  const refused =
+                                    err instanceof ApiError && err.code === "approval_required";
+                                  // Approvals unlocked meanwhile: there is nothing to ask for.
+                                  if (!refused || api.hasApprovalSession()) throw err;
+                                  setAction((a) => a && { ...a, refused: true });
+                                  return;
+                                }
                                 setAction(null);
                                 list.reload();
                                 notify(
@@ -543,6 +554,28 @@ export function KnowledgeScreen() {
                               </Button>
                             </div>
                           </form>
+                        ) : null}
+                        {action?.id === e.id && action.refused && locked ? (
+                          <section aria-label="Approval needed">
+                            <Callout tone="warning" title="This entry is Steward guidance">
+                              <p>
+                                This guidance was accepted with the pairing code, so{" "}
+                                {action.kind === "retract" ? "retracting" : "superseding"} it needs
+                                the code too. What you wrote is kept: unlock approvals, then choose{" "}
+                                {action.kind === "retract"
+                                  ? "Confirm retraction"
+                                  : "Save new version"}{" "}
+                                again.
+                              </p>
+                              <ApprovalUnlock
+                                id={`guidance-approval-${e.id}`}
+                                onUnlocked={() => {
+                                  setAction((a) => a && { ...a, refused: false });
+                                  notify("Approvals unlocked");
+                                }}
+                              />
+                            </Callout>
+                          </section>
                         ) : null}
                         {history?.id === e.id ? (
                           <ol

@@ -258,7 +258,7 @@ test("mode gating: session first, then auto only where Sindri allows it", () => 
   assert.equal(modeBlock(row, "auto", paired), "");
   assert.equal(modeBlock(row, "off", paired), "");
   assert.match(modeBlock(row, "recommend", paired), /^Already/);
-  assert.match(modeBlock({ ...row, type: "plan.approve", autoAllowed: false }, "auto", paired), /never automatic/);
+  assert.match(modeBlock({ ...row, type: "plan.approve", autoAllowed: false }, "auto", paired), /never approves by itself\. Jarl can/);
   assert.match(modeBlock({ ...row, autoAllowed: false }, "auto", paired), /does not allow automatic/);
   assert.match(modeBlock({ ...row, autoAllowed: "yes" }, "auto", paired), /does not allow automatic/);
   assert.match(modeBlock({ ...row, mode: "turbo" }, "recommend", paired), /^$/);

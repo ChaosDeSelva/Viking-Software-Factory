@@ -1,3 +1,4 @@
+import { jobOwns } from "./jarlState.ts";
 import { documentDecision } from "./workKinds.ts";
 // Pure view logic for specifications, plans, deliveries and projects. Sindri and Mimir stay authoritative.
 type R = Record<string, any>;
@@ -203,6 +204,7 @@ export function nextStep({
   executions,
   deliveries = [],
   removed = [],
+  jarlJobs = [],
 }: {
   intakes: R[];
   specs: R[];
@@ -212,7 +214,11 @@ export function nextStep({
   deliveries?: R[];
   /** Removed runs: their plan ran, and is not to be started again from here. */
   removed?: R[];
+  /** Jarl's open jobs: it plans and starts their records itself, so only approval is offered. */
+  jarlJobs?: R[];
 }): NextStep | null {
+  const jarlOf = (kind: "specId" | "planId", id: unknown) =>
+    jarlJobs.find((j) => jobOwns(j, kind === "specId" ? "specs" : "plans", id));
   const runOf = (plan: R) =>
     executions.find((e) => e.execution?.planId === plan.id) ??
     deliveries.find((d) => d.planId === plan.id) ??
@@ -235,25 +241,42 @@ export function nextStep({
       page: "quality-approvals",
     };
   const plan = plans.find((p) => ["draft", "review"].includes(p.status));
+  const planJob = plan && jarlOf("planId", plan.id);
+  if (plan && planJob)
+    return {
+      text: `Jarl's job ${planJob.id} waits for plan v${plan.version ?? 1}. Open it and choose Approve for Jarl; Jarl starts it.`,
+      open: { kind: "plans", row: plan, label: "Open plan" },
+    };
   if (plan)
     return {
       text: `Plan v${plan.version ?? 1} is ready. Open it and choose Approve and start.`,
       open: { kind: "plans", row: plan, label: "Open plan" },
     };
-  const unstarted = plans.find((p) => p.status === "approved" && !runOf(p));
+  const unstarted = plans.find(
+    (p) => p.status === "approved" && !runOf(p) && !jarlOf("planId", p.id),
+  );
   if (unstarted)
     return {
       text: "The plan is approved. Open it and choose Start approved plan.",
       open: { kind: "plans", row: unstarted, label: "Open plan" },
     };
   const spec = specs.find((s) => ["draft", "review"].includes(s.status));
+  const specJob = spec && jarlOf("specId", spec.id);
+  if (spec && specJob)
+    return {
+      text: `Jarl's job ${specJob.id} waits for this spec. Answer any open questions, then choose Approve for Jarl; Jarl plans it.`,
+      open: { kind: "specs", row: spec, label: "Open spec" },
+    };
   if (spec)
     return {
       text: "The spec is ready. Answer any open questions, then choose Approve and plan.",
       open: { kind: "specs", row: spec, label: "Open spec" },
     };
   const unplanned = specs.find(
-    (s) => s.status === "approved" && !plans.some((p) => p.specId === s.id),
+    (s) =>
+      s.status === "approved" &&
+      !plans.some((p) => p.specId === s.id) &&
+      !jarlOf("specId", s.id),
   );
   if (unplanned)
     return {

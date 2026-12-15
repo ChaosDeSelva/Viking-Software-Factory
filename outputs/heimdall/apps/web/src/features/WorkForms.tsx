@@ -15,6 +15,7 @@ import {
 } from "@factory/ui";
 import { useEffect, useRef, useState } from "react";
 import { useHeimdall } from "../app/context";
+import { CodeInput } from "../components/CodeInput";
 import { Reasons } from "../components/app";
 import type { R } from "../lib/api";
 import {
@@ -386,7 +387,7 @@ export function PrReviewForm({ projectId }: { projectId: string }) {
         hint="https://github.com/<owner>/<repo>/pull/<number>. Read with your gh login; nothing is posted from Heimdall."
         error={invalid ? "This is not a GitHub pull request URL." : undefined}
       >
-        <Input
+        <CodeInput
           type="url"
           inputMode="url"
           value={url}

@@ -58,6 +58,14 @@ export function pastSummary(d: StoredDecision): string {
   return `${clip(d.subject.label, 120)}: ${what}${outcome}`;
 }
 
+function readKnowledge(world: StewardWorld, projectId: string): { id: string; claim: string }[] {
+  try {
+    return world.knowledge(projectId);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Retrieves the learning inputs of one recommendation: (a) the latest operator notes for the
  * project and global notes, (b) the most similar past decisions of the same type in the
@@ -72,9 +80,18 @@ export async function gatherLearning(o: {
   type: DecisionType;
   query: string;
   excludeId?: string;
+  /** Use only guidance a person accepted: the rest can be written without that person. */
+  acceptedGuidanceOnly?: boolean;
   limits?: Partial<LearningLimits>;
 }): Promise<Learning> {
   const lim = { ...DEFAULT_LIMITS, ...o.limits };
+  if (o.acceptedGuidanceOnly) {
+    const accepted = o.store.guidanceEntryIds(o.projectId);
+    const knowledge = readKnowledge(o.world, o.projectId)
+      .filter((e) => accepted.has(e.id))
+      .map((e) => ({ ...e, guidance: true }));
+    return { notes: [], past: [], lessons: [], knowledge };
+  }
   const all = o.store.notes(o.projectId, 200);
   const notes = [
     ...all.filter((n) => n.projectId === o.projectId).slice(0, lim.projectNotes),
@@ -94,12 +111,7 @@ export async function gatherLearning(o: {
   }
   lessons = lessons.slice(0, lim.lessons);
   const guidanceIds = o.store.guidanceEntryIds(o.projectId);
-  let entries: { id: string; claim: string }[];
-  try {
-    entries = o.world.knowledge(o.projectId);
-  } catch {
-    entries = [];
-  }
+  const entries = readKnowledge(o.world, o.projectId);
   // Accepted guidance always counts; other entries by relevance.
   const knowledge = [
     ...entries.filter((e) => guidanceIds.has(e.id)).map((e) => ({ ...e, guidance: true })),

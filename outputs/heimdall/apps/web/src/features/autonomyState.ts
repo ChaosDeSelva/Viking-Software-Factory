@@ -62,7 +62,7 @@ export function modeBlock(row: R, mode: string, session: Session): string {
   if (row.mode === mode) return `Already ${modeLabel(mode).toLowerCase()}.`;
   if (mode === "auto" && row.autoAllowed !== true)
     return APPROVAL_TYPES.includes(row.type)
-      ? "Approvals are never automatic; they can only be recommended."
+      ? "The steward never approves by itself. Jarl can, in projects where you granted it."
       : "Sindri does not allow automatic decisions for this type yet.";
   return "";
 }

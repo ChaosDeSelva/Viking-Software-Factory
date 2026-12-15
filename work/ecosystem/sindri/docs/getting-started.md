@@ -54,7 +54,7 @@ This serves the API and the web UI on one origin, by default `http://127.0.0.1:7
 
 In Settings, set the Mimir URL and the name of the secret that holds Mimir's token (for example `mimir.token`, stored in the Keychain or as `SINDRI_SECRET_MIMIR_TOKEN`). `GET /v1/mimir/status` (the Settings panel) checks the connection. For `sindri doctor`, give the token as `MIMIR_AUTH_TOKEN` and the URL as `SINDRI_MIMIR_URL` or through Settings.
 
-Approving a spec, a plan or a PR needs the pairing code as a second factor: the web UI asks for it once per session, and `sindri approve spec|plan|pr <id>` asks for it at a terminal. Never give the code to an agent. It changes every time the server starts.
+Approving a spec, a plan or a PR needs the pairing code as a second factor: the web UI asks for it once per session, and `sindri approve spec|plan|pr <id>` asks for it at a terminal. Never give the code to an agent. To let Jarl approve specs and plans in a project, grant it in Heimdall instead ([jarl.md](jarl.md)). It changes every time the server starts.
 
 ## 5. Try the demo
 

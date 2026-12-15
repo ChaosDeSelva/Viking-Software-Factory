@@ -28,6 +28,7 @@ import {
   type Column,
 } from "@factory/ui";
 import { useHeimdall } from "../app/context";
+import { CodeInput } from "../components/CodeInput";
 import { LearnMore, Status } from "../components/app";
 import { download, post, type R } from "../lib/api";
 import { navigate } from "../lib/router";
@@ -642,7 +643,7 @@ export function ConnectionEditor({
           display cache and approval pairing.
         </p>
         <Field label="Service origin">
-          <Input
+          <CodeInput
             value={url}
             placeholder={
               source === "mimir"

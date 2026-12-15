@@ -79,3 +79,16 @@ body:has([role="dialog"]) [role="region"][aria-label^="Notifications"] > ol {
   right: auto;
   left: 1rem;
 }
+
+/* Nine tabs with counts must fit a 1440 px window, or the shell folds them into a menu. */
+@media (width < 1536px) {
+  nav[aria-label="Project pages"] > ul {
+    gap: 2px;
+  }
+  nav[aria-label="Project pages"] a {
+    padding-inline: 8px;
+  }
+  nav[aria-label="Project pages"] a::after {
+    inset-inline: 8px;
+  }
+}

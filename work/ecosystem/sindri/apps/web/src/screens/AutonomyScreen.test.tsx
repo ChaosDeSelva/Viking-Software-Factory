@@ -138,7 +138,9 @@ describe("AutonomyAllScreen: steward status and modes", () => {
     const auto = within(select).getByRole("option", { name: "Auto" }) as HTMLOptionElement;
     expect(auto.disabled).toBe(true);
     expect(select.getAttribute("aria-describedby")).toBeTruthy();
-    expect(within(approve).getByText(/Auto is not available: this is an approval/)).toBeTruthy();
+    expect(
+      within(approve).getByText(/Auto is not available: approvals need you, or Jarl/),
+    ).toBeTruthy();
     const answerAuto = within(
       within(answer).getByLabelText("Mode for Answer spec questions"),
     ).getByRole("option", { name: "Auto" }) as HTMLOptionElement;

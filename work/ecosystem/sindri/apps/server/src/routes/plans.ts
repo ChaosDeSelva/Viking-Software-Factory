@@ -5,6 +5,7 @@ import type { ApprovalAuthority } from "../approval.js";
 import { ApiError, notFound, parseBody } from "../errors.js";
 import { profileHarness } from "../execution-profile.js";
 import type { Factory } from "../factory.js";
+import { recordOutsideRevision } from "../revision-origin.js";
 import type { Services } from "../services.js";
 
 const Propose = z.strictObject({ specId: z.string().min(1).max(200) });
@@ -145,9 +146,26 @@ export function planRoutes(
   });
 
   app.post<IdParams>("/v1/plans/:id/approve", (req) => {
-    const approver = approvals.require(req);
-    requirePlan(req.params.id);
+    const known = f.planner.get(req.params.id);
+    const approver = approvals.require(
+      req,
+      known && { action: "plan.approve", projectId: known.projectId, subjectId: known.id },
+    );
+    const plan = requirePlan(req.params.id);
     const body = parseBody(Approve, req.body);
+    // Acknowledging means a person read the flagged text, so a delegate cannot.
+    if (approvals.isDelegated(approver) && f.planner.lineageFlagged(plan.lineageId))
+      throw new ApiError(
+        409,
+        "untrusted_unacknowledged",
+        "this plan was built from text with flagged instructions, so only a person can approve it: review it in the Plans screen (or `sindri approve plan`)",
+      );
+    if (approvals.isDelegated(approver) && plan.needsPerson)
+      throw new ApiError(
+        409,
+        "untrusted_unacknowledged",
+        `only a person can approve it: ${plan.needsPerson.reasons.join("; ")}. Review it in the Plans screen (or \`sindri approve plan\`)`,
+      );
     return {
       plan: f.planner.approve(req.params.id, approver, {
         ...(body.acknowledgeUntrusted ? { acknowledgeUntrusted: true } : {}),
@@ -162,7 +180,17 @@ export function planRoutes(
     const revised = await f.planner.revise(
       plan.id,
       { tasks: body.tasks ?? plan.tasks, workerPolicy: body.workerPolicy },
-      { harnesses: service },
+      {
+        harnesses: service,
+        onStored: (stored) =>
+          recordOutsideRevision(s.db, {
+            kind: "plan",
+            projectId: stored.projectId,
+            lineageId: stored.lineageId,
+            versionId: stored.id,
+            at: stored.createdAt,
+          }),
+      },
     );
     return reply.code(201).send({ plan: revised, versions: versions(revised) });
   });

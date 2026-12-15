@@ -7,7 +7,6 @@ import {
   DataTable,
   EmptyState,
   Id,
-  Input,
   LoadMore,
   Page,
   PageHeader,
@@ -19,6 +18,7 @@ import {
 } from "@factory/ui";
 import { useEffect, useRef, useState } from "react";
 import { useHeimdall } from "../app/context";
+import { CodeInput } from "../components/CodeInput";
 import { LearnMore } from "../components/app";
 import type { R } from "../lib/api";
 import { eventContext, eventSubject, eventTitle } from "../features/events";
@@ -166,7 +166,7 @@ export function ActivityPage() {
       <Card flush>
         <div className="border-b border-line p-card">
           <Toolbar label="Event filters">
-            <Input
+            <CodeInput
               aria-label="Search events"
               prefix="search"
               placeholder="Event types, task IDs, tool output…"

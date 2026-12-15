@@ -116,16 +116,47 @@ class LocalFactoryFiles(unittest.TestCase):
             (directory / 'a.mjs').write_text("import './lib/c.mjs';\nexport const a = 1;\n")
             (directory / 'lib/b.mjs').write_text("export * from '../a.mjs';\n")
             (directory / 'lib/c.mjs').write_text('')
+            (directory / 'jarl-mcp.mjs').write_text("import './rpc.mjs';\n")
+            (directory / 'rpc.mjs').write_text('')
             (directory / 'unused.mjs').write_text('')
             names = [p.relative_to(directory.resolve()).as_posix() for p in packager.local_factory_files(directory)]
-            self.assertEqual(names, ['a.mjs', 'factory.mjs', 'lib/b.mjs', 'lib/c.mjs'])
+            self.assertEqual(names, ['a.mjs', 'factory.mjs', 'jarl-mcp.mjs', 'lib/b.mjs', 'lib/c.mjs', 'rpc.mjs'])
 
     def test_a_missing_import_fails_packaging(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
+            (directory / 'jarl-mcp.mjs').write_text('')
             (directory / 'factory.mjs').write_text("import { x } from './gone.mjs';\n")
             with self.assertRaises(FileNotFoundError):
                 packager.local_factory_files(directory)
+
+    def test_the_jarl_mcp_server_is_packaged_without_its_tests(self):
+        directory = (REPO / 'outputs/local-factory').resolve()
+        packaged = {p.relative_to(directory).as_posix() for p in packager.local_factory_files(directory)}
+        self.assertIn('jarl-mcp.mjs', packaged)
+        self.assertFalse([name for name in packaged if name.startswith('tests/')])
+
+    def test_a_missing_jarl_mcp_server_fails_packaging(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / 'factory.mjs').write_text('')
+            with self.assertRaises(FileNotFoundError):
+                packager.local_factory_files(directory)
+
+
+class SindriPackages(unittest.TestCase):
+    def test_the_server_deploys_jarl_like_its_other_workspace_packages(self):
+        """pnpm deploy follows the server's workspace dependencies, and clean_deployment trims those with a built main."""
+        sindri = REPO / 'work/ecosystem/sindri'
+        server = json.loads((sindri / 'apps/server/package.json').read_text())
+        self.assertEqual(server['dependencies'].get('@sindri/jarl'), 'workspace:*')
+        jarl = json.loads((sindri / 'packages/jarl/package.json').read_text())
+        steward = json.loads((sindri / 'packages/steward/package.json').read_text())
+        self.assertEqual(jarl['name'], '@sindri/jarl')
+        for key in ('type', 'main', 'exports'):
+            self.assertEqual(jarl[key], steward[key], key)
+        self.assertEqual(jarl['scripts']['build'], steward['scripts']['build'])
+        self.assertNotIn('files', jarl)
 
 
 class SkidbladnirItems(unittest.TestCase):

@@ -27,7 +27,7 @@ On the Mac, open **Viking Factory Companion** and click **Show sign-in codes**. 
 | Heimdall access token  | signing in to Heimdall                       | **Copy Heimdall token** |
 | Heimdall operator code | unlocking actions in Heimdall                | **Copy operator code**  |
 
-- **Sindri**: you are signed in with the token. The bottom bar says _Read-only_ until you enter the pairing code, either when you first approve something or from the session item in the bottom bar. It then says _Operator unlocked_ for this browser tab; **Lock approvals** in the same place locks it again. Five wrong codes lock approvals until Sindri restarts.
+- **Sindri**: you are signed in with the token. The bottom bar says _Read-only_ until you enter the pairing code, either when you first approve something or from the session item in the bottom bar. It then says _Operator unlocked_ for this browser tab; **Lock approvals** in the same place locks it again. Every five wrong codes lock pairing for 60 seconds, then twice as long with each lockout.
 - **Heimdall**: after sign-in the session is **Read-only**. Click the session item in the bottom bar (or open {{screen:heimdall.connections}} → _Access_), enter the operator code (**Unlock controls**), then pair Sindri with its pairing code. Without pairing you can still act on Mimir (for example raise a budget), but not approve Sindri specs, plans or exports, or change the steward.
 - **Mimir**: the token is enough; the bottom bar always says _Operator unlocked_. Approvals for runs that belong to Sindri still go through Sindri's pairing code.
 
@@ -42,7 +42,7 @@ An approval is a human yes or no on something an agent wants to do that Mimir's 
 - Read the action and the reason. Approve only what you would run yourself.
 - Many approvals for a command you trust? Add it to the Mimir project's allowed commands.
 
-Spec, plan and export approvals are different: they are your sign-off on the work itself, and always need the pairing code. So do accepting or rejecting a research document and posting a PR review.
+Spec, plan and export approvals are different: they are your sign-off on the work itself, and need the pairing code. So do accepting or rejecting a research document and posting a PR review. The one exception: in a project where you have [granted Jarl](/docs/operator-guide#hand-work-to-jarl) that power, Jarl can approve the spec and plan of its own jobs. Exports, research decisions and PR reviews always need you.
 
 ## Escalations
 
@@ -135,13 +135,57 @@ Not every request is a code change. In the {{screen:sindri.inbox}} (or Heimdall'
 
 Give the agents your standards as **skills** (imported `SKILL.md` folders, {{screen:sindri.settings}} → _Skills_) and **notes**: standing ones per project in {{screen:sindri.project-settings}} → _Guidance_, or per request on the form. See [Skills and guidance](/docs/research#skills-and-guidance).
 
+## Hand work to Jarl
+
+Tell Jarl what you want, from Claude Code, Codex or Heimdall's **Jarl** page. It drafts the spec, gets it planned, runs it and stops at a verified delivery. You export and apply the patch yourself.
+
+To use it from Claude Code or Codex, run the line for your client once, then start a new session there:
+
+```sh
+claude mcp add --scope user jarl -- "/Applications/Viking Factory.app/Contents/Resources/viking" mcp
+codex mcp add jarl -- "/Applications/Viking Factory.app/Contents/Resources/viking" mcp
+```
+
+The `viking` command is inside the app. If you keep the app somewhere other than `/Applications`, use that copy's `Contents/Resources/viking`. For unattended `codex exec` runs, approve the two tools up front: add `-c 'mcp_servers.jarl.tools.tell_jarl.approval_mode="approve"'` and the same for `jarl_updates`.
+
+Then say, for example, "tell jarl to add rate limiting to the greet endpoint". Jarl uses the project whose folder you are in, or the one you name.
+
+**Claude and Codex show Jarl's questions only when they next check.** Jarl cannot interrupt them. Ask "any news from Jarl?", or watch Heimdall's Jarl page and {{screen:heimdall.notifications}}.
+
+**Grants.** Without a grant, Jarl drafts and asks, then waits for you to approve the spec and the plan. With one, it also does the routine parts alone:
+
+| With a grant, Jarl does                                                 | Jarl always asks you                                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Answer a spec question when the steward is at least 0.6 confident       | A blocking question the steward is less sure of                           |
+| Approve its job's spec or plan when the steward says approve, 0.7 or up | A spec or plan the steward would hold, is unsure of, or has no opinion on |
+| Retry a failed task once, when the steward recommends it                | A second failure, and any skip, replan or abort                           |
+|                                                                         | Agent permissions, budget increases, and text flagged for instructions    |
+|                                                                         | Approval of a spec or plan that was edited after drafting, also by you    |
+|                                                                         | Later versions of a spec or plan the steward once held or was unsure of   |
+
+With or without a grant, Jarl starts a plan once it is approved. Jarl also asks whenever the steward is off or paused. Answer questions and failures in chat or in Heimdall. Approvals, permissions and budgets can only be settled in the apps; in chat, Jarl tells you where. An answer box in Heimdall answers exactly the question it sits under.
+
+To stop a job in chat, or to retry, skip, replan or abort a failed task, say so plainly. Jarl acts only on your own words, and asks when the sentence also holds a "not", an "if" or a refusal, or is a question. "Yes" accepts the recommendation you were last shown, if it and the question have not changed since, and answers a yes/no question as written; "thanks" alone does not. An answer may mention other jobs, but a retry, skip, replan or abort may not. Name a job id and Jarl acts only on that job. "Stop it. No, wait." still stops. It can also misread a message: "add a stop button" could be taken as a stop. It reads messages one at a time per project, so use **Stop job** in Heimdall when it must stop now. A run you start yourself after stopping the job is left alone.
+
+If an answer or retry Jarl made itself fails, it hands the question to you. After you choose replan, the job waits for a revised plan, then links to it and waits for your approval; once you approve, Jarl starts its run and follows it to delivery. If that run cannot be started, the job stays open: Jarl tries again, then asks you, and "try again" starts it, also after a restart. When a job is delivered, read its summary. Review the result before you use it unless it says all gates passed. Without a configured Mimir, or with one that local-only mode blocks, no checks run and the summary says not every gate has been checked. If a job stays at "Running" with all its tasks done, check that the Mimir token secret named in Sindri's settings exists: once you add it or correct its name, the run goes on within seconds.
+
+The check for suspicious text matches patterns. It can miss an instruction, or flag harmless text. A plan whose text or spec looks suspicious is left to you, even after you approved the spec. You approve it as usual.
+
+If you approve your own plan for a spec Jarl is working on, Jarl makes no second plan and asks you: stop its job. If Jarl's draft failed and you draft your own spec from the same request, stop the job too, or the work can be done twice.
+
+- **Turn on**: on Heimdall's Jarl page under _Jarl's approval power_, per project, with operator controls unlocked and Sindri paired.
+- **Limits**: a grant lasts 30 days. A project can have 3 open jobs and 20 new jobs in any 24 hours.
+- **Revoke**: on the same page. It needs operator controls unlocked, but not the pairing code. It applies before Jarl's next approval. A run that has started continues until you stop it.
+
+Grant only projects where you would accept an unattended run. The factory's agents run as your Mac user and can read Sindri's access token, so in a granted project a misbehaving agent could message Jarl and start work. It could also rewrite a spec or plan, but then the approval comes to you. The limits cap new jobs, not edits or repeat runs, and the Jarl page shows what Jarl did. Neither prevents it. A plan Jarl approved can be run again after you revoke the grant.
+
 ## Autonomy and the steward
 
 The steward recommends; you decide. Per decision type the mode is:
 
 - **Off**: no recommendations.
 - **Recommend** (default): recommendations wait for you.
-- **Automatic**: it acts when at least 0.6 confident. Never for spec or plan approval.
+- **Automatic**: it acts when at least 0.6 confident. Never for spec or plan approval: the steward only recommends those. [Jarl](/docs/operator-guide#hand-work-to-jarl) can accept that recommendation for its own jobs in a project you have granted.
 
 Accepting performs the action exactly as if you had done it. **Change** performs your value instead. **Reject** does nothing. **Roll back** undoes an applied answer or rework suggestion (not escalations, and not once later work was approved on top). Notes in {{screen:sindri.autonomy}} are read before every recommendation. When you correct the steward the same way three times, it proposes a guidance rule for you to accept.
 

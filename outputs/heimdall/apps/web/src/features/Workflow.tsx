@@ -25,6 +25,7 @@ import {
   Textarea,
 } from "@factory/ui";
 import { useHeimdall } from "../app/context";
+import { CodeInput, CodeTextarea } from "../components/CodeInput";
 import { navigate } from "../lib/router";
 import { IntakeStatus, LearnMore, Status } from "../components/app";
 import type { R } from "../lib/api";
@@ -138,7 +139,7 @@ export function NewWorkPage() {
         <Input value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Absolute repository path">
-        <Input
+        <CodeInput
           placeholder="/Users/you/Projects/my-app"
           value={repo}
           onChange={(e) => setRepo(e.target.value)}
@@ -349,6 +350,7 @@ export function InProgressPage() {
     plans: recordsOf("plans"),
     deliveries: (sindri.deliveries ?? []).filter(inScope),
     removed: (sindri.removedExecutions ?? []).filter(inScope),
+    jarlJobs: sindri.jarlJobs ?? [],
     executions: (sindri.executions ?? []).filter((e: R) =>
       inScope({ projectId: e.execution?.projectId ?? e.plan?.projectId }),
     ),
@@ -614,7 +616,7 @@ export function PlanEditor({ plan }: { plan: R }) {
               </GridItem>
             </Grid>
             <Field label="Dependencies (comma separated IDs)">
-              <Input
+              <CodeInput
                 value={draftValue(t, "dependsOn", ", ")}
                 onChange={(e) => editList(t.id, "dependsOn", e.target.value)}
               />
@@ -628,7 +630,7 @@ export function PlanEditor({ plan }: { plan: R }) {
                     : key + " (one per line)"
                 }
               >
-                <Textarea
+                <CodeTextarea
                   value={draftValue(t, key, "\n")}
                   onChange={(e) => editList(t.id, key, e.target.value)}
                 />

@@ -68,12 +68,13 @@ export interface GuideContext {
 
 /**
  * Routes that need the approval secret: spec and plan approval, PR requests (audit M9),
- * decisions on agents' gated actions (review I1), a project's execution profile and the
+ * decisions on agents' gated actions (review I1), retracting or superseding knowledge (refused
+ * without it only for accepted steward guidance), a project's execution profile and the
  * steward's per-type modes. Accepting a steward decision is gated only for approval types, which
  * the path cannot tell, so those calls pass `approval: true` instead.
  */
 const APPROVAL_ROUTE =
-  /^\/v1\/(?:(?:specs|plans)\/[^/]+\/approve|executions\/[^/]+\/(?:pr|approvals\/[^/]+)|projects\/[^/]+\/(?:data|profile)|deliveries\/[^/]+\/proposals(?:\/[^/]+\/decision)?|steward\/modes)$/;
+  /^\/v1\/(?:(?:specs|plans)\/[^/]+\/approve|executions\/[^/]+\/(?:pr|approvals\/[^/]+)|projects\/[^/]+\/(?:data|profile)|deliveries\/[^/]+\/proposals(?:\/[^/]+\/decision)?|knowledge\/[^/]+\/(?:retract|supersede)|steward\/modes)$/;
 const APPROVAL_HEADER = "x-sindri-approval";
 const qs = (params: Record<string, string>) => new URLSearchParams(params).toString();
 

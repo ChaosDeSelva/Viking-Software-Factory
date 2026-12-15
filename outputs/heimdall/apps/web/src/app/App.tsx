@@ -24,6 +24,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -69,6 +70,8 @@ import { QualityPage, qualityCount } from "../pages/Quality";
 import { DocumentsPage } from "../pages/Documents";
 import { DocsPage } from "../pages/Docs";
 import { AutonomyAllPage, AutonomyPage } from "../features/Autonomy";
+import { JarlPage } from "../features/Jarl";
+import { jarlCount } from "../features/jarlState";
 import { FleetPage } from "../features/Fleet";
 import { ProjectsPage } from "../features/Projects";
 import {
@@ -104,6 +107,7 @@ const TABS: { id: PageId; label: string; group: string }[] = [
   { id: "in-progress", label: "In progress", group: "Decide" },
   { id: "quality-approvals", label: "Quality & approvals", group: "Decide" },
   { id: "autonomy", label: "Autonomy", group: "Decide" },
+  { id: "jarl", label: "Jarl", group: "Decide" },
 ];
 const GLOBALS: { id: PageId; label: string; icon: GlobalLink["icon"] }[] = [
   { id: "notifications", label: "Notifications", icon: "inbox" },
@@ -290,7 +294,13 @@ export function App() {
       }
       const row = all.activeProjects.find((p) => projectKey(p) === key);
       setParams(
-        { project: key === "all" ? null : (id ?? row?.id ?? key), inspect: null, task: null },
+        {
+          project: key === "all" ? null : (id ?? row?.id ?? key),
+          inspect: null,
+          task: null,
+          // An open job belongs to the project it was opened in.
+          job: null,
+        },
         { replace: true },
       );
     },
@@ -306,10 +316,15 @@ export function App() {
   );
 
   const open = useCallback((kind: string, row: R) => {
+    // A Jarl job has a page of its own; with a project selected, the job's one is shown.
+    if (kind === "jarl")
+      return navigate(
+        hrefFor("jarl", { project: urlId && row.projectId, job: row.id }),
+      );
     const id = String(row.id ?? row.eventId);
     rows.current.set(kind + ":" + id, row);
     setParams({ inspect: kind + ":" + id });
-  }, []);
+  }, [urlId]);
   // `?task=` (old links) is closed with the drawer too, so it cannot reopen it.
   const closeInspector = () =>
     setParams({ inspect: null, task: null }, { replace: true });
@@ -554,6 +569,24 @@ export function App() {
     pending,
   };
 
+  // The shell measures its tabs when their size or IDs change, not when a count appears, so a
+  // new count could cut the last tab off. A one-pixel change makes it measure again.
+  const counts = `${qualityCount(scope)},${jarlCount(scope)}`;
+  useLayoutEffect(() => {
+    const strip = document.querySelector<HTMLElement>(
+      'nav[aria-label="Project pages"] > ul',
+    );
+    if (!strip) return;
+    // Undone a frame later, after the observer has seen the change.
+    strip.style.paddingRight = "1px";
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => (strip.style.paddingRight = ""));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      strip.style.paddingRight = "";
+    };
+  }, [counts]);
   if (!checked) return null;
   if (!authenticated)
     return (
@@ -577,7 +610,12 @@ export function App() {
   const tabs: NavTab[] = TABS.map((t) => ({
     ...t,
     href: href(t.id),
-    count: t.id === "quality-approvals" ? qualityCount(scope) : undefined,
+    count:
+      t.id === "quality-approvals"
+        ? qualityCount(scope)
+        : t.id === "jarl"
+          ? jarlCount(scope) || undefined
+          : undefined,
   }));
   const globalLinks: GlobalLink[] = GLOBALS.map((g) => ({
     ...g,
@@ -596,6 +634,7 @@ export function App() {
     "quality-approvals": () => <QualityPage />,
     documents: () => <DocumentsPage />,
     autonomy: () => <AutonomyPage />,
+    jarl: () => <JarlPage />,
     notifications: () => <NotificationsPage />,
     projects: () => <ProjectsPage />,
     connections: () => <ConnectionsPage section={route.sub || "services"} />,

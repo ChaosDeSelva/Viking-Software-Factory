@@ -15,9 +15,9 @@ import {
   Input,
   Select,
   Stack,
-  Textarea,
 } from "@factory/ui";
 import { useHeimdall } from "../app/context";
+import { CodeInput, CodeTextarea } from "../components/CodeInput";
 import type { R } from "../lib/api";
 import { actionBlock } from "./workflowState";
 import {
@@ -92,7 +92,7 @@ export function ExecutionProfile({
       </Stack>
     );
 
-  const { profile, errors } = formToProfile(form);
+  const { profile, errors } = formToProfile(form, stored);
   const unchanged =
     stored !== null &&
     JSON.stringify(profile) ===
@@ -173,7 +173,7 @@ export function ExecutionProfile({
                   <Grid gap={4}>
                     <GridItem span={6}>
                       <Field label="ID">
-                        <Input
+                        <CodeInput
                           placeholder="test"
                           value={row.id}
                           onChange={(e) => setCheck(i, { id: e.target.value })}
@@ -208,7 +208,7 @@ export function ExecutionProfile({
                       </>
                     }
                   >
-                    <Input
+                    <CodeInput
                       placeholder="make test"
                       value={row.command}
                       onChange={(e) => setCheck(i, { command: e.target.value })}
@@ -217,7 +217,7 @@ export function ExecutionProfile({
                   <Grid gap={4}>
                     <GridItem span={6}>
                       <Field label="Working directory (relative to the repository, optional)">
-                        <Input
+                        <CodeInput
                           placeholder="src/service"
                           value={row.cwd}
                           onChange={(e) => setCheck(i, { cwd: e.target.value })}
@@ -304,14 +304,14 @@ export function ExecutionProfile({
             {form.env.map((row, i) => (
               <div key={i} className="flex min-w-0 items-end gap-2">
                 <Field label="Name" className="flex-1">
-                  <Input
+                  <CodeInput
                     placeholder="GOCACHE"
                     value={row.name}
                     onChange={(e) => setEnv(i, { name: e.target.value })}
                   />
                 </Field>
                 <Field label="Value" className="flex-1">
-                  <Input
+                  <CodeInput
                     value={row.value}
                     onChange={(e) => setEnv(i, { value: e.target.value })}
                   />
@@ -340,7 +340,7 @@ export function ExecutionProfile({
               label="PATH additions (one absolute directory per line, searched first)"
               term="PATH additions"
             >
-              <Textarea
+              <CodeTextarea
                 placeholder="/Users/you/.local/share/mise/shims"
                 value={form.pathPrepend}
                 onChange={(e) => set({ pathPrepend: e.target.value })}
@@ -354,7 +354,7 @@ export function ExecutionProfile({
               label="Writable directories besides the worktree (one absolute directory per line)"
               term="Writable roots"
             >
-              <Textarea
+              <CodeTextarea
                 value={form.writableRoots}
                 onChange={(e) => set({ writableRoots: e.target.value })}
               />

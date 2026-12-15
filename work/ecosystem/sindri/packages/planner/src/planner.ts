@@ -46,6 +46,7 @@ import {
   type RepoIndex,
   type WorkArea,
 } from "./areas.js";
+import { needsPersonReason, scanBriefText, SPEC_FLAG_REASON } from "./brief-scan.js";
 import {
   assertValidPlan,
   dryRun,
@@ -254,6 +255,8 @@ export interface RevisePatch {
 export interface ReviseOptions {
   harnesses: HarnessService;
   caps?: ProjectCaps;
+  /** Runs in the transaction that stores the new version; throwing stores nothing. */
+  onStored?: (plan: Plan) => void;
 }
 
 interface RoleDefaults {
@@ -428,6 +431,7 @@ type PlanBody = Pick<
   | "estimates"
   | "untrustedInstructionDetected"
   | "injectionFindings"
+  | "needsPerson"
   | "work"
   | "guidance"
 >;
@@ -451,6 +455,7 @@ const toPlan = (r: PlanRow): Plan => {
           injectionFindings: body.injectionFindings ?? [],
         }
       : {}),
+    ...(body.needsPerson?.reasons.length ? { needsPerson: body.needsPerson } : {}),
     ...(body.work ? { work: body.work } : {}),
     ...(body.guidance ? { guidance: body.guidance } : {}),
     approvedBy: r.approved_by,
@@ -544,6 +549,20 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
         v: number;
       }
     ).v;
+  /**
+   * Whether the Director flagged any version of a specification's lineage. That outlives the spec's
+   * approval: a person who acknowledged the flagged request has not read the plan.
+   */
+  const specFlagged = (specId: string): boolean =>
+    db
+      .prepare(
+        `SELECT 1 FROM director_spec_meta m JOIN specifications v ON v.id = m.spec_id
+         WHERE v.lineage_id = (SELECT lineage_id FROM specifications WHERE id = ?)
+           AND (m.untrusted_instruction_detected = 1
+             OR json_extract(m.meta_json, '$.untrustedInstructionDetected') = 1)
+         LIMIT 1`,
+      )
+      .get(specId) !== undefined;
   const lineageFlagged = (lineageId: string): boolean =>
     (
       db.prepare("SELECT body_json FROM plans WHERE lineage_id = ?").all(lineageId) as Pick<
@@ -551,6 +570,49 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
         "body_json"
       >[]
     ).some((r) => (JSON.parse(r.body_json) as PlanBody).untrustedInstructionDetected === true);
+  /** What a plan's own text and its spec's flag say about it, as stored with the version. */
+  const ownReasons = (findings: readonly InjectionFinding[], specFlag: boolean): string[] => [
+    ...new Set([
+      ...(specFlag ? [SPEC_FLAG_REASON] : []),
+      ...findings.map((f) => needsPersonReason(f.source)),
+    ]),
+  ];
+  /** Answers for one read: a list must not ask again for each plan of a lineage or spec. */
+  const reader = () => {
+    const specs = new Map<string, boolean>();
+    const lineages = new Map<string, string[]>();
+    const spec = (id: string) => {
+      if (!specs.has(id)) specs.set(id, specFlagged(id));
+      return specs.get(id)!;
+    };
+    /** Why a person must approve the lineage: every version's reasons, and its specs' flags. */
+    const reasons = (lineageId: string): string[] => {
+      const known = lineages.get(lineageId);
+      if (known) return known;
+      const rows = db
+        .prepare(
+          `SELECT spec_id, json_extract(body_json, '$.needsPerson.reasons') AS reasons
+           FROM plans WHERE lineage_id = ? ORDER BY version`,
+        )
+        .all(lineageId) as { spec_id: string; reasons: string | null }[];
+      const found = [
+        ...new Set([
+          ...(rows.some((r) => spec(r.spec_id)) ? [SPEC_FLAG_REASON] : []),
+          ...rows.flatMap((r) => (r.reasons ? (JSON.parse(r.reasons) as string[]) : [])),
+        ]),
+      ];
+      lineages.set(lineageId, found);
+      return found;
+    };
+    /** A stored plan as callers see it, with the reasons of its whole lineage. */
+    return (r: PlanRow): Plan => {
+      const plan = toPlan(r);
+      delete plan.needsPerson;
+      const why = reasons(r.lineage_id);
+      return why.length ? { ...plan, needsPerson: { reasons: why } } : plan;
+    };
+  };
+  const view = (r: PlanRow): Plan => reader()(r);
   const requireLatest = (r: PlanRow, action: string) => {
     if (r.version !== latestVersion(r.lineage_id))
       throw new PlanStateError(`can only ${action} the latest version of a plan`);
@@ -1241,6 +1303,13 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
         };
       });
       assertValidPlan({ tasks }, { spec: spec.body, caps });
+      const snapshot = guidance.snapshot(spec.projectId, { skillIds, notes });
+      // The model's text is scanned as it came: an instruction it carried over from what it read
+      // is redacted above, but the plan was still built from text that held one.
+      const needsPerson = ownReasons(
+        scanBriefText({ spec, tasks: fill.tasks, work, guidance: snapshot }),
+        specFlagged(spec.id),
+      );
       const row: PlanRow = {
         id: randomUUID(),
         project_id: spec.projectId,
@@ -1253,8 +1322,9 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
           tasks,
           estimates: estimatePlan(tasks),
           ...flagFor(findings),
+          ...(needsPerson.length ? { needsPerson: { reasons: needsPerson } } : {}),
           work,
-          guidance: guidance.snapshot(spec.projectId, { skillIds, notes }),
+          guidance: snapshot,
         } satisfies PlanBody),
         approved_by: null,
         approved_at: null,
@@ -1271,7 +1341,7 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
 
     get(id: string): Plan | undefined {
       const r = getRow(id);
-      return r ? toPlan(r) : undefined;
+      return r ? view(r) : undefined;
     },
 
     listLineage(lineageId: string): Plan[] {
@@ -1279,7 +1349,7 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
         db
           .prepare("SELECT * FROM plans WHERE lineage_id = ? ORDER BY version")
           .all(lineageId) as PlanRow[]
-      ).map(toPlan);
+      ).map(reader());
     },
 
     /** Whether any version of the lineage was flagged; approval stays gated on it either way. */
@@ -1290,7 +1360,7 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
         db
           .prepare("SELECT * FROM plans WHERE spec_id = ? ORDER BY created_at, version")
           .all(specId) as PlanRow[]
-      ).map(toPlan);
+      ).map(reader());
     },
 
     submitForReview(id: string): Plan {
@@ -1298,7 +1368,7 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
       requireLatest(r, "submit");
       if (r.status !== "draft") throw new PlanStateError(`plan ${id} is ${r.status}, not draft`);
       db.prepare("UPDATE plans SET status = 'review' WHERE id = ?").run(id);
-      return toPlan(mustGet(id));
+      return view(mustGet(id));
     },
 
     /** Approve the latest version (must be in review); every other version is superseded. */
@@ -1329,7 +1399,7 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
           "UPDATE plans SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ?",
         ).run(approver, iso(), id);
       })();
-      return toPlan(mustGet(id));
+      return view(mustGet(id));
     },
 
     /**
@@ -1433,10 +1503,16 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
           selectionRationale: explainSelection(sel),
         });
       }
-      // Checked again after the awaits above: an overlapping revision may have stored this
-      // version number meanwhile.
-      requireLatest(r, "revise");
-      return insert({
+      const needsPerson = [
+        ...new Set([
+          ...(prev.needsPerson?.reasons ?? []),
+          ...ownReasons(
+            scanBriefText({ spec, tasks, work: prev.work, guidance: prev.guidance }),
+            specFlagged(r.spec_id),
+          ),
+        ]),
+      ];
+      const row: PlanRow = {
         id: randomUUID(),
         project_id: r.project_id,
         spec_id: r.spec_id,
@@ -1448,13 +1524,24 @@ export function openPlanner(pathOrDb: string | SqliteDatabase, options: OpenPlan
           tasks,
           estimates: estimatePlan(tasks),
           ...flagFor(prev.injectionFindings ?? [], prev.untrustedInstructionDetected),
+          ...(needsPerson.length ? { needsPerson: { reasons: needsPerson } } : {}),
           workerPolicy: patch.workerPolicy ?? prev.workerPolicy,
           ...workOf(prev),
         } satisfies PlanBody),
         approved_by: null,
         approved_at: null,
         created_at: iso(),
-      });
+      };
+      return db
+        .transaction(() => {
+          // Checked again after the awaits above: an overlapping revision may have stored this
+          // version number meanwhile.
+          requireLatest(r, "revise");
+          const plan = insert(row);
+          opts.onStored?.(plan);
+          return plan;
+        })
+        .immediate();
     },
 
     dryRun(planOrId: string | Pick<Plan, "tasks">, dryRunOptions?: DryRunOptions): DryRunResult {

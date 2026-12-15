@@ -80,6 +80,19 @@ export function formatArgv(argv: string[]): string {
     .join(" ");
 }
 
+/**
+ * What macOS text substitution did to a command, or "": it turns `--test` into a long dash and
+ * straight quotes into curly ones. Only a part that starts with one is judged: a lone dash, a
+ * quoted phrase and the middle of a word can all be meant.
+ */
+export function substitutedText(argv: string[]): string {
+  const found = argv.find((arg) => /^[–—“”‘’]\S+$/.test(arg));
+  if (!found) return "";
+  return /^[–—]/.test(found)
+    ? `"${found}" starts with a long dash, which macOS puts in place of two hyphens (--). Type the hyphens again.`
+    : `${found} has curly quotes, which macOS puts in place of straight quotes (" or '). Type straight quotes again.`;
+}
+
 const lines = (text: string) =>
   text
     .split("\n")
@@ -151,14 +164,21 @@ function staysInside(cwd: string): boolean {
 /**
  * The profile to save, holding only what the form sets (an untouched form gives `{}`), and what
  * Sindri would refuse about it. Defaults are left out: network `deny`, a required check.
+ * A command already in the `stored` profile is not questioned again.
  */
-export function formToProfile(form: ProfileForm): {
+export function formToProfile(
+  form: ProfileForm,
+  stored?: R | null,
+): {
   profile: R;
   errors: string[];
 } {
   const errors: string[] = [];
   const profile: R = {};
   const seen = new Set<string>();
+  const saved = new Set(
+    (stored?.checks ?? []).map((c: R) => JSON.stringify(c.command)),
+  );
   const checks = form.checks.map((row, i) => {
     const name = row.id.trim() ? `Check "${row.id.trim()}"` : `Check ${i + 1}`;
     const id = row.id.trim();
@@ -176,6 +196,10 @@ export function formToProfile(form: ProfileForm): {
       errors.push(`${name}: a command has at most 64 parts.`);
     else if (argv.includes(""))
       errors.push(`${name}: the command has an empty quoted part.`);
+    const substituted = saved.has(JSON.stringify(argv))
+      ? ""
+      : substitutedText(argv);
+    if (!error && substituted) errors.push(`${name}: ${substituted}`);
     const cwd = row.cwd.trim();
     if (cwd && !staysInside(cwd))
       errors.push(
